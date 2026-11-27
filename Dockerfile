@@ -69,7 +69,10 @@ ARG M6E_NEAR_CACHE_SCHEME=""
 ARG M6E_PROJECT
 ARG TARGETARCH
 
-COPY --chown=${B19_UID}:${B19_GID} .container/base/ /
+COPY .container/base/build.d/ /build.d/
+COPY --chown=${B19_UID}:${B19_GID} .container/base/deps/ /deps/
+COPY --chown=${B19_UID}:${B19_GID} .container/base/etc/ /etc/
+COPY .container/base/locale/ /locale/
 COPY --from=ignorelint-builder /export /
 # Reads the org.ignorelint subtree of a mounted projectfile
 COPY --from=pf-cli /usr/local/bin/pf-cli /usr/local/bin/pf-cli
@@ -88,7 +91,14 @@ RUN --mount=type=bind,from=fetch,source=.,target=/fetch                         
 # hadolint ignore=DL3066 # B19_UID comes from the root
 USER ${B19_UID}
 
-COPY --chown=${B19_UID}:${B19_GID} .container/user/ /
+COPY --chown=${B19_UID}:${B19_GID} .container/user/app/ /app/
+COPY .container/user/bootstrap.d/ /bootstrap.d/
+COPY .container/user/build.d/ /build.d/
+COPY .container/user/command.d/ /command.d/
+COPY --chown=${B19_UID}:${B19_GID} .container/user/deps/ /deps/
+COPY .container/user/entrypoint.d/ /entrypoint.d/
+COPY .container/user/healthcheck.d/ /healthcheck.d/
+COPY --chown=${B19_UID}:${B19_GID} .container/user/test.d/ /test.d/
 
 ARG M6E_VERSION
 RUN --mount=type=bind,from=fetch,source=.,target=/fetch                                             \
