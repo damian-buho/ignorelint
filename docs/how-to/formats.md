@@ -26,6 +26,10 @@ Ten renderings ship today. Each one exists for a named consumer, so pick the for
 
 `tty` is accepted as an alias of `human`, so a habit learned on a tool that defaults to `tty` carries over.
 
+## Writing to a file
+
+`--output report.sarif` (or `IGNORELINT_OUTPUT`, the flag winning) writes the report to a file instead of stdout, through a temporary sibling and a rename, so a reader never sees half of it; `--output -` is stdout. A new file is mode 0600 under the umask and a replaced one keeps its mode. Where the report goes never changes the exit code: the findings decide it, and exit 7 means the file could not be written, with one line naming the directory and the fix. With `--stdin --fix`, the fixed text stays on stdout and the report goes to the file. `--rules` takes the same `--output` for its YAML catalog; `--rules --format markdown` writes one page per rule, so its `--output` names a directory.
+
 ## Platform recipes
 
 GitLab code quality — write the report where the widget looks for it:

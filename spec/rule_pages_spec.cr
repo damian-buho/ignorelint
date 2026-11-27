@@ -48,10 +48,27 @@ describe Ignorelint::RulePages do
     end
   end
 
-  it "exits 2 on markdown without --output, yaml with --output and an unknown format" do
-    [["--format", "markdown"], ["--output", "x"], ["--format", "json"]].each do |args|
+  it "exits 2 on markdown without a directory and on an unknown format" do
+    [["--format", "markdown"], ["--format", "markdown", "--output", "-"], ["--format", "json"]].each do |args|
       code, _, err = run_rules(args)
       code.should eq(2), "#{args}: #{err}"
+    end
+    run_rules(["--format", "markdown"])[2].should eq("error: --rules --format markdown writes one page per rule into a directory: name it with --output DIR\n")
+  end
+
+  it "writes the catalog to --output, and markdown pages into the --output directory" do
+    dir = File.join(Dir.tempdir, "ignorelint-rules-output-#{Process.pid}")
+    Dir.mkdir_p(dir)
+    begin
+      catalog = File.join(dir, "rules.yaml")
+      code, out, _ = run_rules(["--output", catalog])
+      code.should eq(0)
+      out.should be_empty
+      File.read(catalog).should start_with("org:\n")
+      run_rules(["--format", "markdown", "--output", File.join(dir, "pages")])[0].should eq(0)
+      File.exists?(File.join(dir, "pages", "index.md")).should be_true
+    ensure
+      FileUtils.rm_rf(dir)
     end
   end
 

@@ -41,7 +41,7 @@ Options:
       --config=CONFIG                            Projectfile read via pf-cli for the org.ignorelint policy subtree (default: ./projectfile.*)
       --rules                                    Lint nothing: print the rule catalog with --format yaml, or write one page per rule with --format markdown --output DIR
       --lang=LANG                                Language of the --rules pages, a BCP 47 tag (rule texts are English in every language today)
-      --output=OUTPUT                            Directory --rules --format markdown writes the pages in
+      --output=OUTPUT                            Write the report to this file atomically instead of stdout, - for stdout; a new file is mode 0600, a replaced one keeps its mode; with --rules --format markdown, the directory for the pages
   -h, --help                                     Display help for the given command. When no command is given display help for the ignorelint command
       --silent                                   Do not output any message
   -q, --quiet                                    Only errors are displayed. All other output is suppressed
@@ -59,6 +59,7 @@ Help:
     IGNORELINT_FAIL_ON=LEVEL   Same as --fail-on (error|warn|info|none)
     IGNORELINT_NOFAIL=1        Same as --no-fail
     IGNORELINT_FORMAT=FORMAT   Same as --format
+    IGNORELINT_OUTPUT=PATH     Same as --output
     IGNORELINT_FIX=1           Same as --fix
     IGNORELINT_RECURSIVE=1     Same as --recursive
     IGNORELINT_DISABLED_RULES=CODES Same as --disabled-rules
@@ -71,6 +72,8 @@ Help:
     IGNORELINT_FILE_PATH_IN_REPORT=PATH Same as --file-path-in-report
     NO_COLOR=1                 Disable colored output (also TERM=dumb)
     FORCE_COLOR=1              Color even when piped (--ansi and --no-ansi beat both)
+
+  Exit codes: 0 clean, 1 findings at --fail-on, 2 bad arguments, 7 --output can’t be written.
 ```
 
 ## Revisar los archivos ignore de un directorio

@@ -13,7 +13,7 @@
 #   5. Lint each file via `Linter.lint`
 #   6. Optionally auto-fix issues via `Fixer.apply_fixes`
 #   7. Format and emit results
-#   8. Return the appropriate exit code (0 = clean, 1 = issues found, 2 = usage error)
+#   8. Return the appropriate exit code (0 = clean, 1 = issues found, 2 = usage error, 7 = --output unwritable)
 require "athena-console"
 
 require "./file_type"
@@ -24,6 +24,7 @@ require "./linter"
 require "./output_format"
 require "./parser"
 require "./projectfile_policy"
+require "./report_file"
 require "./rule_pages"
 require "./version"
 
@@ -48,7 +49,7 @@ module Ignorelint
 
   # The lint command: one instance per invocation, holding the parsed options as mutable state.
   #
-  # Exit codes: `0` clean, `1` issues at or above `--fail-on`, `2` invalid arguments.
+  # Exit codes: `0` clean, `1` issues at or above `--fail-on`, `2` invalid arguments, `7` `--output` can’t be written.
   class CLI < ACON::Command
     # Width of the severity label column in human output (e.g. "error:" is 6 chars).
     private SEVERITY_WIDTH = 6
@@ -101,6 +102,9 @@ module Ignorelint
 
     # Path recorded in machine-readable reports instead of the linted one.
     @report_path : String? = nil
+
+    # File the report is written to instead of stdout, from `--output` or `IGNORELINT_OUTPUT`; nil or `-` is stdout.
+    @output : String? = nil
 
     # Whether `--disable-ignore-pragma` was requested (directives parsed, never applied).
     @no_pragmas : Bool = false
@@ -183,7 +187,20 @@ module Ignorelint
       output = ACON::Output::ConsoleOutput.new(decorated: self.class.color_support?(@io))
       output.io = @io
       output.error_output = ACON::Output::IO.new(@err, decorated: output.decorated?)
-      app.run(ACON::Input::ARGV.new(args), output).value
+      app.run(ACON::Input::ARGV.new(self.class.join_dash(args)), output).value
+    end
+
+    # `args` with `--output -` as `--output=-`, since Athena takes no separate value starting with `-`.
+    def self.join_dash(args : Array(String)) : Array(String)
+      ended = false
+      args.each_with_object([] of String) do |arg, joined|
+        if !ended && arg == "-" && joined.last? == "--output"
+          joined[-1] = "--output=-"
+        else
+          ended ||= arg == "--"
+          joined << arg
+        end
+      end
     end
 
     # Colour decision for `io`: `FORCE_COLOR` forces, `NO_COLOR`/`TERM=dumb` cancels, else TTY only — Athena's heuristic ignores the stream and would decorate a pipe.
@@ -214,7 +231,7 @@ module Ignorelint
         .option("config", value_mode: :required, description: "Projectfile read via pf-cli for the org.ignorelint policy subtree (default: ./projectfile.*)")
         .option("rules", description: "Lint nothing: print the rule catalog with --format yaml, or write one page per rule with --format markdown --output DIR")
         .option("lang", value_mode: :required, description: "Language of the --rules pages, a BCP 47 tag (rule texts are English in every language today)")
-        .option("output", value_mode: :required, description: "Directory --rules --format markdown writes the pages in")
+        .option("output", value_mode: :required, description: "Write the report to this file atomically instead of stdout, - for stdout; a new file is mode 0600, a replaced one keeps its mode; with --rules --format markdown, the directory for the pages")
         .help(HELP)
     end
 
@@ -228,6 +245,7 @@ module Ignorelint
         IGNORELINT_FAIL_ON=LEVEL   Same as --fail-on (error|warn|info|none)
         IGNORELINT_NOFAIL=1        Same as --no-fail
         IGNORELINT_FORMAT=FORMAT   Same as --format
+        IGNORELINT_OUTPUT=PATH     Same as --output
         IGNORELINT_FIX=1           Same as --fix
         IGNORELINT_RECURSIVE=1     Same as --recursive
         IGNORELINT_DISABLED_RULES=CODES Same as --disabled-rules
@@ -240,6 +258,8 @@ module Ignorelint
         IGNORELINT_FILE_PATH_IN_REPORT=PATH Same as --file-path-in-report
         NO_COLOR=1                 Disable colored output (also TERM=dumb)
         FORCE_COLOR=1              Color even when piped (--ansi and --no-ansi beat both)
+
+      Exit codes: 0 clean, 1 findings at --fail-on, 2 bad arguments, 7 --output can’t be written.
       TEXT
 
     # Reads the options Athena parsed, then lints with flags beating env beating the projectfile.
@@ -258,12 +278,11 @@ module Ignorelint
         @err << "error: --rules --format #{format}: expected #{RulePages::FORMATS.join(" or ")}\n"
         return 2
       end
-      if format == "yaml"
-        return (@err << "error: --output: only with --rules --format markdown\n"; 2) if dir
-        @io << RulePages.catalog
-        return 0
+      return emit(RulePages.catalog, dir, 0o644) if format == "yaml"
+      if dir.nil? || dir == "-"
+        @err << "error: --rules --format markdown writes one page per rule into a directory: name it with --output DIR\n"
+        return 2
       end
-      return (@err << "error: --rules --format markdown: needs --output DIR\n"; 2) unless dir
       @io << RulePages.write_all(dir) << " pages written to " << dir << "\n"
       0
     end
@@ -284,12 +303,16 @@ module Ignorelint
       env_code = apply_env_overrides
       return env_code if env_code != 0
 
+      name = stdin_name if @stdin
+      return 2 if @stdin && name.nil?
       formatter = build_formatter
-      if @stdin
-        name = stdin_name
-        return 2 if name.nil?
-        return lint_stdin(@input, formatter, name)
-      end
+      report = to_file? ? IO::Memory.new : @io
+      code = name ? lint_stdin(@input, formatter, name, report) : lint_paths(formatter, report)
+      to_file? ? emit(report.to_s, @output, 0o600, code) : code
+    end
+
+    # Lints the given paths or the discovered files into `report`; returns the exit code.
+    private def lint_paths(formatter : Formatter, report : IO) : Int32
       paths = @paths.empty? ? find_ignore_files : @paths
       exit_code = 0
       started = Time.instant
@@ -297,20 +320,38 @@ module Ignorelint
       @err << "linting #{paths.size} file(s)…\n" unless @quiet
 
       # Three-phase formatter lifecycle: start → format each file → finish
-      formatter.start(@io)
+      formatter.start(report)
 
       paths.each do |path|
         code, result = lint_file(path)
         exit_code |= code # Bitwise OR: any non-zero code makes the final code non-zero
         fixes += result.issues.count(&.severity.fixed?)
-        formatter.format_file(for_report(result, formatter), @io)
+        formatter.format_file(for_report(result, formatter), report)
       end
 
-      formatter.finish(@io)
+      formatter.finish(report)
       elapsed = (Time.instant - started).total_milliseconds.to_i
       @err << "checked #{paths.size} file(s) in #{elapsed}ms (#{fixes} fixes, #{@pf_cli_calls} pf-cli calls)\n" unless @quiet
 
       exit_code
+    end
+
+    # Whether the report goes to a file rather than stdout.
+    private def to_file? : Bool
+      out = @output
+      !out.nil? && out != "-"
+    end
+
+    # Writes `text` to stdout for nil or `-`, else atomically to `path`; `code` on success, 7 after one error line.
+    private def emit(text : String, path : String?, mode : Int32, code : Int32 = 0) : Int32
+      if path.nil? || path == "-"
+        @io << text
+        return code
+      end
+      error = ReportFile.write(path, text, mode, @verbose ? @err : nil)
+      return code if error.nil?
+      @err << "error: " << error << '\n'
+      7
     end
 
     # Turns a lone `-` path into stdin mode; false (after reporting) when mixed with paths.
@@ -416,6 +457,8 @@ module Ignorelint
       apply_env_override("IGNORELINT_OVERRIDE_WARNING", Severity::Warn)
       apply_env_override("IGNORELINT_OVERRIDE_INFO", Severity::Info)
       @report_path ||= ENV["IGNORELINT_FILE_PATH_IN_REPORT"]?.presence
+      @output ||= ENV["IGNORELINT_OUTPUT"]?.presence
+      @err << "report to #{@output || "-"}\n" if @verbose
       @verbose = false if @quiet
       @overrides.merge!(@flag_overrides)
       0
@@ -495,6 +538,7 @@ module Ignorelint
       @no_fail = @no_fail_set = input.option("no-fail", Bool)
       @plain = input.option("plain", Bool)
       @report_path = input.option("file-path-in-report")
+      @output = input.option("output")
       if value = input.option("format")
         @format = OutputFormat.parse?(value) || raise ACON::Exception::InvalidOption.new("invalid --format value: #{value} (expected: #{OutputFormat.valid_values})")
         @format_set = true
@@ -531,7 +575,7 @@ module Ignorelint
 
     # Builds the formatter for the selected output format.
     private def build_formatter : Formatter
-      color = @color
+      color = @color && !to_file?
 
       case @format
       when .human?
@@ -579,7 +623,7 @@ module Ignorelint
     end
 
     # Lints piped content under the --file name; discovery is skipped.
-    private def lint_stdin(input : IO, formatter : Formatter, name : String) : Int32
+    private def lint_stdin(input : IO, formatter : Formatter, name : String, report : IO) : Int32
       content = read_input(input)
       result = Linter.lint(name, content, honor_pragmas: !@no_pragmas)
       result = without_disabled(result)
@@ -590,7 +634,7 @@ module Ignorelint
         @io << Fixer.apply_fixes(content_lines, fixes, sort_fix)
         result = mark_fixed(result, fixes, sort_fix) unless fixes.empty? && sort_fix.nil?
       end
-      output = @fix ? @err : @io
+      output = to_file? ? report : (@fix ? @err : @io)
       formatter.start(output)
       formatter.format_file(for_report(FileResult.new(name, result.issues), formatter), output)
       formatter.finish(output)

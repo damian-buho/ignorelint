@@ -1067,4 +1067,82 @@ describe Ignorelint::CLI do
       end
     end
   end
+
+  describe "--output" do
+    it "writes the report to a new private file, keeps stdout empty and the exit code" do
+      with_ignore_file("foo  \n") do |path|
+        report = File.join(File.dirname(path), "report.json")
+        with_env("IGNORELINT_OUTPUT", nil) do
+          code, out, _ = run_cli(["--fail-on=info", "--format=json", "--output", report, path] of String)
+          code.should eq(1)
+          out.should be_empty
+          File.read(report).should start_with("{\n")
+          (File.info(report).permissions.value & 0o077).should eq(0)
+        end
+      end
+    end
+
+    it "writes to stdout for -" do
+      with_ignore_file("foo  \n") do |path|
+        code, out, _ = run_cli(["--format=json", "--output", "-", path] of String)
+        code.should eq(0)
+        out.should start_with("{\n")
+        File.exists?(File.join(Dir.current, "-")).should be_false
+        run_cli(["--format=json", "--", "--output", "-"] of String)[0].should eq(2)
+      end
+    end
+
+    it "replaces an existing file, keeping its mode" do
+      with_ignore_file("foo  \n") do |path|
+        report = File.join(File.dirname(path), "report.json")
+        File.write(report, "stale", perm: 0o644)
+        File.chmod(report, 0o644)
+        run_cli(["--format=json", "--output", report, path] of String)[0].should eq(0)
+        File.read(report).should start_with("{\n")
+        (File.info(report).permissions.value & 0o777).should eq(0o644)
+      end
+    end
+
+    it "exits 7 naming mkdir when the directory is missing" do
+      with_ignore_file("foo  \n") do |path|
+        missing = File.join(File.dirname(path), "absent")
+        code, _, err = run_cli(["--quiet", "--output", File.join(missing, "report.txt"), path] of String)
+        code.should eq(7)
+        err.should eq("error: Can’t write report.txt into #{missing}: it does not exist. Run mkdir -p #{missing}, or pick another path.\n")
+      end
+    end
+
+    it "exits 7 naming the kernel file system" do
+      with_ignore_file("foo  \n") do |path|
+        code, _, err = run_cli(["--quiet", "--output", "/proc/report.txt", path] of String)
+        code.should eq(7)
+        err.should contain("it is on proc, a kernel file system")
+      end
+    end
+
+    it "takes IGNORELINT_OUTPUT, which the flag beats" do
+      with_ignore_file("foo  \n") do |path|
+        dir = File.dirname(path)
+        by_env, by_flag = File.join(dir, "env.json"), File.join(dir, "flag.json")
+        with_env("IGNORELINT_OUTPUT", by_env) do
+          run_cli(["--format=json", path] of String)[1].should be_empty
+          File.exists?(by_env).should be_true
+          File.delete(by_env)
+          run_cli(["--format=json", "--output", by_flag, path] of String)
+          File.exists?(by_flag).should be_true
+          File.exists?(by_env).should be_false
+        end
+      end
+    end
+
+    it "writes the stdin report to the file and the fixed text to stdout" do
+      with_ignore_file("") do |path|
+        report = File.join(File.dirname(path), "report.json")
+        code, out, _ = run_cli(["--fix", "--format=json", "--output", report, "--file=.gitignore", "-"] of String, "foo  \n")
+        code.should eq(0)
+        out.should eq("foo\n")
+        File.read(report).should start_with("{\n")
+      end
+    end
+  end
 end
