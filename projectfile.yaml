@@ -148,7 +148,7 @@ org:
           guard: shard.yml
           gha: false
           forgejo: false
-          tags: [crystal]
+          tags: [fix, crystal]
       nodes:
         binaries-are-built:
           matrix:
