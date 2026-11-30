@@ -813,6 +813,14 @@ Type-check Crystal without code generation
 
 > Image: CRYSTAL_TOOL_IMAGE
 
+### `dockerfile-cache-ids`
+
+Fail a root RUN that shares a uid cache mount key, keyed by target with no id
+
+`.makefile/container/scripts/dockerfile-cache-ids.sh`
+
+> Image: host runner
+
 ### `dockerfile-parse-buildah`
 
 Parse the Dockerfile with buildah, skipped when it is not installed
