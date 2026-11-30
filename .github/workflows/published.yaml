@@ -1007,6 +1007,9 @@ jobs:
         with:
           path: ${{ runner.temp }}/ci-cache/shards
           key: ci-cache-shards-${{ steps.stamp-shards.outputs.stamp }}
+      - name: dockerfile-cache-ids
+        if: vars.CI_SKIP_SOURCE_PASSES_LINT != 'true' && vars.CI_SKIP_DOCKERFILE_CACHE_IDS != 'true'
+        run: .makefile/container/scripts/dockerfile-cache-ids.sh
       - name: dockerfile-parse-buildah
         if: vars.CI_SKIP_SOURCE_PASSES_LINT != 'true' && vars.CI_SKIP_DOCKERFILE_PARSE_BUILDAH != 'true'
         run: .makefile/container/scripts/dockerfile-parse.sh buildah

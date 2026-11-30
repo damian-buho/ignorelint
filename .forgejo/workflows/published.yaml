@@ -829,6 +829,9 @@ jobs:
           version: ${{ env.M6E_TAG }}
           run: crystal spec
           mounts: /app/data/ci-cache/crystal:/app/.cache/crystal:rw /app/data/ci-cache/shards:/app/.cache/shards:rw
+      - name: dockerfile-cache-ids
+        if: vars.CI_SKIP_SOURCE_PASSES_LINT != 'true' && vars.CI_SKIP_DOCKERFILE_CACHE_IDS != 'true'
+        run: .makefile/container/scripts/dockerfile-cache-ids.sh
       - name: dockerfile-parse-buildah
         if: vars.CI_SKIP_SOURCE_PASSES_LINT != 'true' && vars.CI_SKIP_DOCKERFILE_PARSE_BUILDAH != 'true'
         run: .makefile/container/scripts/dockerfile-parse.sh buildah
