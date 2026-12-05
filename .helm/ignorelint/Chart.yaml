@@ -10,8 +10,8 @@ apiVersion: v2
 name: ignorelint
 description: Linter for gitignore, dockerignore and 20+ other ignore files
 type: application
-version: 3.1.0
-appVersion: 3.1.0
+version: 3.2.0
+appVersion: 3.2.0
 kubeVersion: '>=1.30.0-0'
 sources:
   - https://github.com/damian-buho/ignorelint
@@ -40,5 +40,5 @@ dependencies:
 annotations:
   artifacthub.io/images: |
     - name: ignorelint
-      image: docker.io/damianbuho/ignorelint:3.1.0
+      image: docker.io/damianbuho/ignorelint:3.2.0
   artifacthub.io/license: MIT
