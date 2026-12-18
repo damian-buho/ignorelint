@@ -41,5 +41,5 @@ keywords:
   - slugignore
   - github-action
   - crystal
-version: 3.2.0
-date-released: "2026-12-05"
+version: 3.2.1
+date-released: "2026-12-17"
