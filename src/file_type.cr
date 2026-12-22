@@ -55,9 +55,10 @@ module Ignorelint
 
     # Resolve a file path to its type by looking up the basename in `KNOWN_FILES`.
     #
-    # Returns `Unknown` when the filename is not recognized.
+    # Returns `Unknown` when the filename is not recognized. Delegates to the
+    # module-level lookup so there is one implementation.
     def self.from_path(path : String) : FileType
-      KNOWN_FILES[File.basename(path)]? || Unknown
+      Ignorelint.file_type_from_path(path)
     end
   end
 
@@ -96,11 +97,6 @@ module Ignorelint
     ".fdignore"                 => FileType::Fdignore,
     ".eleventyignore"           => FileType::Eleventyignore,
   } of String => FileType
-
-  # Check whether a filename (e.g. `".gitignore"`) is a recognized *ignore file.
-  def self.known_file?(name : String) : Bool
-    KNOWN_FILES.has_key?(name)
-  end
 
   # Resolve a file path to its `FileType` by looking up the basename.
   #
