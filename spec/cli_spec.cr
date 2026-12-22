@@ -239,7 +239,7 @@ describe Ignorelint::CLI do
         code, _, _ = run_cli(["--fix", path] of String)
         code.should eq(0)
         File.read(path).should eq("foo\n")
-        Dir.glob("#{path}.ignorelint-tmp").should be_empty
+        Dir.glob("#{path}.ignorelint-*.tmp").should be_empty
       end
     end
 
@@ -353,6 +353,17 @@ describe Ignorelint::CLI do
       end
     end
 
+    it "writes the preview into the --output report instead of stdout" do
+      with_ignore_file("!!foo\n", ".npmignore") do |path|
+        report = File.join(File.dirname(path), "report.txt")
+        code, out, _ = run_cli(["--dry-run", "--output", report, path] of String)
+        code.should eq(1)
+        out.should be_empty
+        File.read(report).should contain("would fix #{path}:")
+        File.read(path).should eq("!!foo\n")
+      end
+    end
+
     it "rejects --fix --diff together" do
       with_ignore_file("!!foo\n") do |path|
         code, _, err = run_cli(["--fix", "--diff", path] of String)
@@ -396,6 +407,20 @@ describe Ignorelint::CLI do
       code.should eq(1)
       out.should contain("would fix .npmignore:")
       out.should contain("line 1: \"!!foo\" → \"foo\"")
+    end
+
+    it "writes the stdin preview into --output" do
+      report = File.tempfile("ignorelint-stdin-report")
+      report_path = report.path
+      report.close
+      begin
+        code, out, _ = run_cli(["--stdin", "--file=.npmignore", "--diff", "--output", report_path] of String, "!!foo\n")
+        code.should eq(1)
+        out.should be_empty
+        File.read(report_path).should contain("would fix .npmignore:")
+      ensure
+        File.delete(report_path) if File.exists?(report_path)
+      end
     end
 
     it "summarises fixes on stderr with --fix" do

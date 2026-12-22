@@ -336,7 +336,7 @@ module Ignorelint
       formatter.start(report)
 
       paths.each do |path|
-        code, result = lint_file(path)
+        code, result = lint_file(path, report)
         exit_code |= code # Bitwise OR: any non-zero code makes the final code non-zero
         fixed = result.issues.count(&.severity.fixed?)
         fixes += fixed
@@ -667,21 +667,21 @@ module Ignorelint
       result = Linter.lint(name, content, honor_pragmas: !@no_pragmas)
       result = without_disabled(result)
       result = with_overrides(result)
-      result = fix_stdin(content, name, result) if @fix || @diff
-      report_stdin_summary(result) if @fix
       output = to_file? ? report : (@fix ? @err : @io)
+      result = fix_stdin(content, name, result, output) if @fix || @diff
+      report_stdin_summary(result) if @fix
       formatter.start(output)
       formatter.format_file(for_report(FileResult.new(name, result.issues), formatter), output)
       formatter.finish(output)
       should_fail?(result) ? 1 : 0
     end
 
-    # Applies fixes to piped content, or previews them with --diff; returns the relabelled result.
-    private def fix_stdin(content : String, name : String, result : LintResult) : LintResult
+    # Applies fixes to piped content, or previews them with --diff into `preview_io`; returns the relabelled result.
+    private def fix_stdin(content : String, name : String, result : LintResult, preview_io : IO) : LintResult
       content_lines = content.lines(chomp: false)
       fixes, sort_fix = result.collect_fixes(content_lines)
       if @diff
-        print_diff_preview(name, fixes, sort_fix) unless fixes.empty? && sort_fix.nil?
+        print_diff_preview(name, fixes, sort_fix, preview_io) unless fixes.empty? && sort_fix.nil?
         return result
       end
       @io << Fixer.apply_fixes(content_lines, fixes, sort_fix)
@@ -712,7 +712,7 @@ module Ignorelint
     #   2. Collect all applicable fixes from the lint result
     #   3. Apply fixes and write the new content back to disk
     #   4. Re-label fixed issues with severity `:fixed`
-    private def lint_file(path : String) : {Int32, FileResult}
+    private def lint_file(path : String, report : IO) : {Int32, FileResult}
       if Dir.exists?(path)
         @err << "error: " << path << ": is a directory\n"
         return {1, FileResult.new(path, [] of Issue)}
@@ -727,7 +727,7 @@ module Ignorelint
       result = Linter.lint(path, content, honor_pragmas: !@no_pragmas)
       result = without_disabled(result)
       result = with_overrides(result)
-      result = handle_fixes(path, content, result) if @fix || @diff
+      result = handle_fixes(path, content, result, report) if @fix || @diff
 
       {should_fail?(result) ? 1 : 0, FileResult.new(path, result.issues)}
     rescue ex : Exception
@@ -736,8 +736,8 @@ module Ignorelint
       {1, FileResult.new(path, [] of Issue)}
     end
 
-    # Collects fixes once; writes them with --fix, previews them with --diff.
-    private def handle_fixes(path : String, content : String, result : LintResult) : LintResult
+    # Collects fixes once; writes them with --fix, previews them with --diff into the report sink.
+    private def handle_fixes(path : String, content : String, result : LintResult, report : IO) : LintResult
       # Never rewrite through a symlink (target may live outside the repo).
       if @fix && File.symlink?(path)
         @err << "error: " << path << ": refusing --fix on symlink\n"
@@ -747,7 +747,7 @@ module Ignorelint
       fixes, sort_fix = result.collect_fixes(content_lines)
       return result if fixes.empty? && sort_fix.nil?
       if @diff
-        print_diff_preview(path, fixes, sort_fix)
+        print_diff_preview(path, fixes, sort_fix, report)
         result
       else
         new_content = Fixer.apply_fixes(content_lines, fixes, sort_fix)
@@ -756,13 +756,13 @@ module Ignorelint
       end
     end
 
-    # Prints collected fixes as a reviewable listing; writes nothing.
-    private def print_diff_preview(path : String, fixes : Array(Fix), sort_fix : Fixer::SortFix?) : Nil
-      @io << "would fix " << path << ":\n"
+    # Prints collected fixes as a reviewable listing to `io`; writes nothing.
+    private def print_diff_preview(path : String, fixes : Array(Fix), sort_fix : Fixer::SortFix?, io : IO) : Nil
+      io << "would fix " << path << ":\n"
       fixes.each do |fix|
-        @io << "line " << fix.line_number << ": " << preview_fix(fix) << '\n'
+        io << "line " << fix.line_number << ": " << preview_fix(fix) << '\n'
       end
-      @io << "would reorder " << sort_fix.sorted_values.size << " lines\n" if sort_fix
+      io << "would reorder " << sort_fix.sorted_values.size << " lines\n" if sort_fix
     end
 
     # Renders one fix as `"old" → "new"`, or `delete "old"` for deletions.
@@ -781,7 +781,7 @@ module Ignorelint
     # rename, so a crash never leaves a truncated ignore file behind.
     private def atomic_write(path : String, content : String) : Nil
       perms = File.info(path).permissions
-      tmp_path = "#{path}.ignorelint-tmp"
+      tmp_path = "#{path}.ignorelint-#{Process.pid}.tmp"
       begin
         File.write(tmp_path, content)
         File.chmod(tmp_path, perms)
