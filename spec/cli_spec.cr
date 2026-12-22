@@ -229,6 +229,48 @@ describe Ignorelint::CLI do
       end
     end
 
+    it "labels only the issues its fix resolved" do
+      with_ignore_file("!!foo  \n") do |path|
+        _, out, _ = run_cli(["--fix", path] of String)
+        out.should match(/fixed: #{Regex.escape(path)}:1 \[IG-001\]/)
+        out.should_not match(/fixed: .*\[IG-003\]/)
+        File.read(path).should eq("!!foo\n")
+      end
+    end
+
+    it "summarises fixed issues and changed files" do
+      with_ignore_file("foo  \n") do |first|
+        with_ignore_file("bar  \n") do |second|
+          code, _, err = run_cli(["--fix", first, second] of String)
+          code.should eq(0)
+          err.should contain("Fixed 2 issues across 2 files")
+        end
+      end
+    end
+
+    it "uses singular forms for one issue in one file" do
+      with_ignore_file("foo  \n") do |path|
+        _, _, err = run_cli(["--fix", path] of String)
+        err.should contain("Fixed 1 issue across 1 file")
+      end
+    end
+
+    it "names the discovered projectfile in the summary" do
+      with_fake_cli(%q(echo '{"fix": true}')) do
+        with_policy_dir("foo  \n") do
+          _, _, err = run_cli([] of String)
+          err.should contain("Fixed 1 issue across 1 file (policy: projectfile.yaml)")
+        end
+      end
+    end
+
+    it "stays quiet about fixes under --quiet" do
+      with_ignore_file("foo  \n") do |path|
+        _, _, err = run_cli(["--fix", "--quiet", path] of String)
+        err.should_not contain("Fixed")
+      end
+    end
+
     it "refuses --fix on a symlink and leaves the target untouched" do
       dir = File.join("/tmp", "ignorelint-symlink-spec-#{Process.pid}-#{Random.rand(1_000_000)}")
       Dir.mkdir_p(dir)
@@ -286,11 +328,29 @@ describe Ignorelint::CLI do
       end
     end
 
+    it "treats --dry-run as an alias of --diff" do
+      with_ignore_file("!!foo\n", ".npmignore") do |path|
+        code, out, _ = run_cli(["--dry-run", path] of String)
+        code.should eq(1)
+        out.should contain("would fix #{path}:")
+        File.read(path).should eq("!!foo\n")
+      end
+    end
+
     it "rejects --fix --diff together" do
       with_ignore_file("!!foo\n") do |path|
         code, _, err = run_cli(["--fix", "--diff", path] of String)
         code.should eq(2)
-        err.should contain("use one, not both")
+        err.should contain("--fix cannot combine with --diff or --dry-run")
+        File.read(path).should eq("!!foo\n")
+      end
+    end
+
+    it "rejects --fix --dry-run together" do
+      with_ignore_file("!!foo\n") do |path|
+        code, _, err = run_cli(["--fix", "--dry-run", path] of String)
+        code.should eq(2)
+        err.should contain("--fix cannot combine with --diff or --dry-run")
         File.read(path).should eq("!!foo\n")
       end
     end
@@ -631,6 +691,20 @@ describe Ignorelint::CLI do
   end
 
   describe "--recursive discovery" do
+    it "names the scanned directory on a bare run" do
+      with_policy_dir("# clean\n") do
+        _, _, err = run_cli([] of String)
+        err.should contain("scanning #{Dir.current}")
+      end
+    end
+
+    it "keeps the scan notice off stderr under --quiet" do
+      with_policy_dir("# clean\n") do
+        _, _, err = run_cli(["--quiet"] of String)
+        err.should_not contain("scanning")
+      end
+    end
+
     it "finds nested files, skipping .git, node_modules and symlinks" do
       dir = File.join("/tmp", "ignorelint-recursive-spec-#{Process.pid}-#{Random.rand(1_000_000)}")
       Dir.mkdir_p(File.join(dir, "sub", "nested"))

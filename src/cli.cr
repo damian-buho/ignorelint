@@ -166,6 +166,9 @@ module Ignorelint
     # Explicit projectfile path from `--config` (empty means undiscovered).
     @config_path : String?
 
+    # Discovered projectfile that supplied policy; named in the --fix summary.
+    @policy_source : String? = nil
+
     # Streams are injectable so specs can capture them; option defaults resolve in `execute`.
     def initialize(@io : IO = STDOUT, @err : IO = STDERR, @input : IO = STDIN)
       @verbose = false
@@ -224,6 +227,7 @@ module Ignorelint
         .option("recursive", "r", description: "Search subdirectories for *ignore files (skips hidden dirs, node_modules, symlinks)")
         .option("fix", description: "Auto-fix deterministically fixable issues (#{Fixer.fixable_tags})")
         .option("diff", description: "Preview auto-fix changes without writing (cannot combine with --fix)")
+        .option("dry-run", description: "Alias of --diff: preview auto-fix changes without writing")
         .option("stdin", description: "Lint piped content instead of files (requires --file; a lone - path does the same)")
         .option("file", value_mode: :required, description: "Filename for --stdin input (drives format detection)")
         .option("disabled-rules", value_mode: ACON::Input::Option::Value[:required, :is_array], description: "Skip rules entirely (comma-separated tags, e.g. IG-001,IG-020)")
@@ -294,9 +298,9 @@ module Ignorelint
     private def lint_all : Int32
       return 2 unless claim_stdin_dash
 
-      # --fix writes while --diff only previews; combining them is a usage error.
+      # --fix writes while --diff/--dry-run only previews; combining them is a usage error.
       if @fix && @diff
-        @err << "error: --fix and --diff: use one, not both\n"
+        @err << "error: --fix cannot combine with --diff or --dry-run\n"
         return 2
       end
 
@@ -316,10 +320,16 @@ module Ignorelint
 
     # Lints the given paths or the discovered files into `report`; returns the exit code.
     private def lint_paths(formatter : Formatter, report : IO) : Int32
-      paths = @paths.empty? ? find_ignore_files : @paths
+      if @paths.empty?
+        @err << "scanning #{Dir.current}…\n" unless @quiet
+        paths = find_ignore_files
+      else
+        paths = @paths
+      end
       exit_code = 0
       started = Time.instant
       fixes = 0
+      changed_files = 0
       @err << "linting #{paths.size} file(s)…\n" unless @quiet
 
       # Three-phase formatter lifecycle: start → format each file → finish
@@ -328,15 +338,26 @@ module Ignorelint
       paths.each do |path|
         code, result = lint_file(path)
         exit_code |= code # Bitwise OR: any non-zero code makes the final code non-zero
-        fixes += result.issues.count(&.severity.fixed?)
+        fixed = result.issues.count(&.severity.fixed?)
+        fixes += fixed
+        changed_files += 1 if fixed > 0
         formatter.format_file(for_report(result, formatter), report)
       end
 
       formatter.finish(report)
       elapsed = (Time.instant - started).total_milliseconds.to_i
       @err << "checked #{paths.size} file(s) in #{elapsed}ms (#{fixes} fixes, #{@pf_cli_calls} pf-cli calls)\n" unless @quiet
+      report_fix_summary(fixes, changed_files) if @fix
 
       exit_code
+    end
+
+    # State-change summary after --fix, naming a discovered projectfile that shaped the run.
+    private def report_fix_summary(fixes : Int32, changed_files : Int32) : Nil
+      return if @quiet || fixes == 0
+      @err << "Fixed #{fixes} #{fixes == 1 ? "issue" : "issues"} across #{changed_files} #{changed_files == 1 ? "file" : "files"}"
+      @err << " (policy: #{@policy_source})" if @policy_source
+      @err << '\n'
     end
 
     # Whether the report goes to a file rather than stdout.
@@ -388,7 +409,9 @@ module Ignorelint
       end
       if found = ProjectfilePolicy.discover
         @pf_cli_calls += 1
-        return ProjectfilePolicy.fetch(found, @err, explicit: false, quiet: @quiet)
+        settings = ProjectfilePolicy.fetch(found, @err, explicit: false, quiet: @quiet)
+        @policy_source = found if settings && !settings.empty?
+        return settings
       end
       PolicySettings.new
     end
@@ -556,7 +579,7 @@ module Ignorelint
       end
       @recursive = @recursive_set = input.option("recursive", Bool)
       @fix = @fix_set = input.option("fix", Bool)
-      @diff = input.option("diff", Bool)
+      @diff = input.option("diff", Bool) || input.option("dry-run", Bool)
       @stdin = input.option("stdin", Bool)
       @stdin_file = input.option("file")
       input.option("disabled-rules", Array(String)).each { |codes| @disabled.concat(parse_disabled_rules(codes)) }
@@ -751,21 +774,17 @@ module Ignorelint
     # Re-label issues that were auto-fixed with severity `:fixed`.
     #
     # Creates new `Issue` instances (does not mutate the originals) for every
-    # issue whose line was modified by a fix and whose code is in the fixable set.
-    # The `LintResult` is rebuilt with the updated issues list.
-    #
-    # Individual fixes (replacements/deletions) are tracked by line number.
+    # issue whose line and code a fix resolved. Matching on the code keeps a
+    # same-line issue with no applied fix out of the fixed set.
     # SortFixes are bulk operations — when present, all `UnsortedRule` issues
     # are marked as fixed (the SortFix reorders all active lines at once).
     private def mark_fixed(result : LintResult, fixes : Array(Fix),
                            sort_fix : Fixer::SortFix?) : LintResult
-      fixed_lines = fixes.map(&.line_number).to_set
+      fixed = fixes.map { |fix| {fix.line_number, fix.code} }.to_set
       has_sort_fix = !sort_fix.nil?
 
       issues = result.issues.map do |issue|
-        if fixed_lines.includes?(issue.line) && Fixer.fixable?(issue.code)
-          Issue.new(issue.line, issue.message, :fixed, issue.code)
-        elsif has_sort_fix && issue.code.unsorted_rule?
+        if fixed.includes?({issue.line, issue.code}) || (has_sort_fix && issue.code.unsorted_rule?)
           Issue.new(issue.line, issue.message, :fixed, issue.code)
         else
           issue
