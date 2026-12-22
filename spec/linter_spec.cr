@@ -50,6 +50,14 @@ describe Ignorelint::Linter do
     end
   end
 
+  describe "universal: NUL byte" do
+    it "does not raise when a pattern carries a NUL" do
+      ["foo\0bar\n", "*\0\n"].each do |content|
+        Ignorelint::Linter.lint(".gitignore", content).path.should eq(".gitignore")
+      end
+    end
+  end
+
   describe "universal: duplicates" do
     it "reports duplicate patterns" do
       result = Ignorelint::Linter.lint("test.gitignore", "*.log\n*.log\n")
@@ -100,7 +108,7 @@ describe Ignorelint::Linter do
     end
 
     it "skips a leading UTF-8 BOM" do
-      result = Ignorelint::Linter.lint("test.gitignore", "\uFEFF####\n*.log\n*.log\n")
+      result = Ignorelint::Linter.lint("test.gitignore", "\uFEFF*.log\n*.log\n")
       result.issues.reject(&.severity.info?).map(&.code).should eq([Ignorelint::Code::DuplicateRule])
     end
   end
@@ -199,6 +207,15 @@ describe Ignorelint::Linter do
   end
 
   describe "filesystem: dead-rule detection" do
+    it "matches hidden files with a glob, as git does" do
+      with_history([] of String, [".foo.log"]) do |dir|
+        File.write(File.join(dir, ".gitignore"), "*.log\n")
+        File.write(File.join(dir, ".foo.log"), "x\n")
+        result = Ignorelint::Linter.lint(File.join(dir, ".gitignore"), "*.log\n")
+        result.issues.none?(&.code.dead_glob_rule?).should be_true
+      end
+    end
+
     it "flags a missing literal path deleted from history but not an existing one" do
       with_history(["exists.txt"], ["missing.txt"]) do |dir|
         content = "*.nomatch-xyz\n*.txt\nexists.txt\nmissing.txt\n"
@@ -532,11 +549,11 @@ describe Ignorelint::Linter do
 
     it "matches a directory-only pattern against directories and a glob against basenames" do
       with_history([] of String, [] of String) do |dir|
-        Dir.mkdir_p(File.join(dir, "a"))
-        File.write(File.join(dir, "a", "build"), "x\n")
+        Dir.mkdir_p(File.join(dir, "a", "build"))
+        File.write(File.join(dir, "a", "build", "x.js"), "x\n")
         File.write(File.join(dir, "a", "cache.tmp"), "x\n")
         found = Ignorelint::Linter.lint(File.join(dir, ".gitignore"), "/build/\n/*.tmp\n").issues.select(&.code.rooted_shallow?)
-        found.map(&.line).should eq([2])
+        found.map(&.line).should eq([1, 2])
       end
     end
 

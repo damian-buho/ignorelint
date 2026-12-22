@@ -48,6 +48,10 @@ describe Ignorelint::Pattern do
       pat.comment?.should be_false
       pat.body.should eq("#notacomment")
     end
+
+    it "keeps a trailing lone backslash" do
+      Ignorelint::Pattern.new("foo\\", 1).body.should eq("foo\\")
+    end
   end
 
   describe "trailing whitespace" do
@@ -61,6 +65,10 @@ describe Ignorelint::Pattern do
 
     it "allows escaped trailing space" do
       Ignorelint::Pattern.new("foo\\ ", 1).has_trailing_whitespace?.should be_false
+    end
+
+    it "still detects a real space after an escaped one" do
+      Ignorelint::Pattern.new("foo\\  ", 1).has_trailing_whitespace?.should be_true
     end
   end
 
@@ -115,8 +123,13 @@ describe Ignorelint::Pattern do
       Ignorelint::Pattern.new("[]", 1).malformed_brackets?.should be_true
     end
 
-    it "detects nested [[ " do
-      Ignorelint::Pattern.new("[[a]]", 1).malformed_brackets?.should be_true
+    it "treats [ inside a class as a literal member" do
+      Ignorelint::Pattern.new("[[a]]", 1).malformed_brackets?.should be_false
+    end
+
+    it "treats ] first in a class as a literal member" do
+      Ignorelint::Pattern.new("[]]", 1).malformed_brackets?.should be_false
+      Ignorelint::Pattern.new("[!]]", 1).malformed_brackets?.should be_false
     end
 
     it "allows valid brackets" do
@@ -208,6 +221,19 @@ describe Ignorelint::Pattern do
 
     it "treats real stars as globs" do
       Ignorelint::Pattern.new("*.log", 1).literal?.should be_false
+    end
+
+    it "rejects other glob forms, negations and empty bodies" do
+      Ignorelint::Pattern.new("a?b", 1).literal?.should be_false
+      Ignorelint::Pattern.new("a[b]", 1).literal?.should be_false
+      Ignorelint::Pattern.new("!foo", 1).literal?.should be_false
+      Ignorelint::Pattern.new("", 1).literal?.should be_false
+    end
+  end
+
+  describe "normalized" do
+    it "trims the body for conflict comparison" do
+      Ignorelint::Pattern.new(" build/ ", 1).normalized.should eq("build/")
     end
   end
 

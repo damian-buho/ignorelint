@@ -296,6 +296,8 @@ module Ignorelint
                                   format_linter : FormatLinter, history : History, named : Set(String)) : Nil
       return unless pat.literal?
       return if pat.body.split('/').includes?("..")
+      # A NUL byte is legal in the file but not in a path Crystal can join.
+      return if pat.body.includes?('\0')
 
       target = File.join(base_dir, pat.body)
       # A dangling symlink still occupies the path, so its rule is not dead.
@@ -303,18 +305,22 @@ module Ignorelint
       return if exists_deeper?(pat, target, format_linter.build_glob(pat, base_dir))
 
       kind = pat.directory_only? ? "Directory" : "Path"
-      corrected = case_corrected_path(base_dir, pat.body)
-      # A directory-only pattern cannot have meant a file (`build/` vs Bazel `BUILD`).
-      corrected = nil if corrected && pat.directory_only? && !Dir.exists?(File.join(base_dir, corrected))
-      if corrected
-        issues << Issue.new(pat.line, "#{kind} \"#{pat.body}\" does not exist; \"#{corrected}\" differs only in case", :info,
-          :case_mismatch)
-        return
-      end
+      return if report_case_mismatch(pat, base_dir, issues, kind)
 
       reason = stale_reason(pat, base_dir, history, named)
       return unless reason
       issues << Issue.new(pat.line, "#{kind} \"#{pat.body}\" does not exist; #{reason}", :info, :path_not_found)
+    end
+
+    # Reports a missing literal that exists under another case; true when it did.
+    private def report_case_mismatch(pat : Pattern, base_dir : String, issues : Array(Issue), kind : String) : Bool
+      corrected = case_corrected_path(base_dir, pat.body)
+      # A directory-only pattern cannot have meant a file (`build/` vs Bazel `BUILD`).
+      corrected = nil if corrected && pat.directory_only? && !Dir.exists?(File.join(base_dir, corrected))
+      return false if corrected.nil?
+      issues << Issue.new(pat.line, "#{kind} \"#{pat.body}\" does not exist; \"#{corrected}\" differs only in case", :info,
+        :case_mismatch)
+      true
     end
 
     # The clue that a missing literal went stale, or nil when its absence is unremarkable.
@@ -356,9 +362,12 @@ module Ignorelint
     end
 
     # True when the glob matches an entry (a directory when directory-only), stopping at the first hit; nil for an invalid glob.
+    #
+    # Dotfiles count: gitignore `*` matches a leading dot, so the glob must too.
     private def glob_any?(glob : String, pat : Pattern) : Bool?
-      Dir.glob(glob) do |match|
-        return true if !pat.directory_only? || Dir.exists?(match)
+      match = File::MatchOptions.glob_default | File::MatchOptions::DotFiles
+      Dir.glob(glob, match: match) do |entry|
+        return true if !pat.directory_only? || Dir.exists?(entry)
       end
       false
     rescue File::BadPatternError
@@ -408,6 +417,7 @@ module Ignorelint
                                    format_linter : FormatLinter, history : History) : Nil
       return if pat.literal?
       return if pat.body.split('/').includes?("..")
+      return if pat.body.includes?('\0')
 
       glob = format_linter.build_glob(pat, base_dir)
       found = glob_any?(glob, pat)

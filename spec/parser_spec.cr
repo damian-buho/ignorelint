@@ -24,4 +24,22 @@ describe Ignorelint::Parser do
     patterns.size.should eq(1)
     patterns[0].directory_only?.should be_true
   end
+
+  it "skips only a leading BOM" do
+    patterns = Ignorelint::Parser.parse("\uFEFF*.log\n\uFEFF*.tmp\n")
+    patterns[0].body.should eq("*.log")
+    patterns[1].body.should eq("\uFEFF*.tmp")
+  end
+
+  it "parses CRLF content into one pattern per line" do
+    patterns = Ignorelint::Parser.parse("a\r\nb\r\n")
+    patterns.map(&.body).should eq(["a", "b"])
+    patterns.map(&.line).should eq([1, 2])
+  end
+
+  it "keeps a lone carriage return inside a line" do
+    patterns = Ignorelint::Parser.parse("a\rb\n")
+    patterns.size.should eq(1)
+    patterns[0].body.should eq("a\rb")
+  end
 end

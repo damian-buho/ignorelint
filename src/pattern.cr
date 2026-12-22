@@ -158,43 +158,47 @@ module Ignorelint
       false
     end
 
-    # Malformed bracket expression: unclosed `[` or empty `[]`.
+    # Malformed bracket expression: an unclosed `[`.
     #
-    # Bracket expressions like `[abc]` match a single character from the set.
-    # Common mistakes:
-    #   - Unclosed: `[abc` — missing closing bracket
-    #   - Empty: `[]` — no characters to match
-    #   - Nested: `[a[b]` — brackets inside brackets
-    #
-    # Runs on the raw line with escape awareness: an escaped `\[` is a
-    # literal bracket, not an expression opener.
+    # In fnmatch (and git wildmatch), `]` immediately after `[` or `[!` is a
+    # literal member, and `[` inside a class is literal too: `[]]` matches `]`,
+    # `[[]` matches `[`. Runs on the raw line with escape awareness.
     def malformed_brackets? : Bool
       return false if comment?
       in_bracket = false
-      bracket_start = false
+      first_member = false
       in_escape = false
       @raw.each_char do |char|
         if in_escape
           in_escape = false
-          bracket_start = false if in_bracket
+          first_member = false if in_bracket
+          next
+        end
+        case char
+        when '\\'
+          in_escape = true
+        when '['
+          in_bracket, first_member = open_bracket(in_bracket)
+        when ']'
+          in_bracket, first_member = close_bracket(in_bracket, first_member)
+        when '!', '^'
+          first_member = false unless in_bracket && first_member
         else
-          case char
-          when '\\'
-            in_escape = true
-          when '['
-            return true if in_bracket
-            in_bracket = true
-            bracket_start = true
-          when ']'
-            return true if bracket_start
-            in_bracket = false
-            bracket_start = false
-          else
-            bracket_start = false if in_bracket
-          end
+          first_member = false if in_bracket
         end
       end
       in_bracket # unclosed [
+    end
+
+    # A `[` opens a class, or is a literal member inside one.
+    private def open_bracket(in_bracket : Bool) : {Bool, Bool}
+      in_bracket ? {true, false} : {true, true}
+    end
+
+    # The first `]` in a class is a literal member; any later one closes it.
+    private def close_bracket(in_bracket : Bool, first_member : Bool) : {Bool, Bool}
+      return {false, false} if in_bracket && !first_member
+      {in_bracket, false}
     end
 
     # `**` used incorrectly: not between `/` separators.

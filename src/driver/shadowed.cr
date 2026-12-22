@@ -18,31 +18,41 @@ module Ignorelint
     module Shadowed
       extend self
 
-      # Reports one finding per shadowed rule, naming the covering rule's line.
+      # Reports one finding per shadowed rule, naming the nearest covering rule's line.
       #
       # Silent for the whole file when any pattern is negated: a negation
       # re-includes and order decides the match, as with the sort check.
       def check(patterns : Array(Pattern), issues : Array(Issue)) : Nil
         active = patterns.reject(&.blank?).reject(&.comment?)
         return if active.any?(&.negated?)
-        active.each_with_index do |pat, index|
-          covering = covering_rule(active, index)
-          next if covering.nil?
+        covering = covering_rules(active)
+        return if covering.empty?
+        active.each do |pat|
+          rule = covering_rule(covering, pat)
+          next if rule.nil?
           issues << Issue.new(pat.line,
-            "Rule is covered by line #{covering.line}: \"#{covering.raw}\"", :info, :shadowed_rule)
+            "Rule is covered by line #{rule.line}: \"#{rule.raw}\"", :info, :shadowed_rule)
         end
       end
 
-      # The first rule ignoring a parent directory of `active[index]`, in either order.
-      private def covering_rule(active : Array(Pattern), index : Int32) : Pattern?
-        pat = active[index]
-        active.each_with_index do |rule, rule_index|
-          next if rule_index == index
+      # Directory prefix to its first rule, indexed once so each pattern costs its depth, not the file.
+      private def covering_rules(active : Array(Pattern)) : Hash(String, Pattern)
+        covering = {} of String => Pattern
+        active.each do |rule|
           next unless shadowing_directory?(rule)
-          prefix = rule.body.strip('/')
-          next unless pat.body.starts_with?("#{prefix}/")
-          return rule
+          covering[rule.body.strip('/')] ||= rule
         end
+        covering
+      end
+
+      # The nearest rule ignoring a parent directory of `pat`, in either order, or nil.
+      private def covering_rule(covering : Hash(String, Pattern), pat : Pattern) : Pattern?
+        segments = pat.body.split('/')
+        (segments.size - 1).downto(1) do |depth|
+          rule = covering[segments[0, depth].join('/')]?
+          return rule if rule
+        end
+        nil
       end
 
       # True when `rule` names a concrete directory with no glob characters.
