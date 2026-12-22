@@ -62,7 +62,7 @@ module Ignorelint
 
     # Issues autofix already resolved, reported as skipped cases.
     private def fixed_count : Int32
-      @results.sum { |result| result.issues.count(&.severity.fixed?) }
+      @results.sum(&.issues.count(&.severity.fixed?))
     end
   end
 end
