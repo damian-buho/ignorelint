@@ -91,7 +91,7 @@ describe Ignorelint::ProjectfilePolicy do
   describe ".fetch" do
     it "reads every known key from the fetched JSON" do
       with_pf_doc("projectfile.yaml", "x: 1\n") do |doc|
-        with_fake_path(%q(echo '{"fail-on": "warn", "format": "json", "fix": true, "recursive": true, "verbose": true, "disabled-rules": ["IG-001", "ig-020"]}')) do
+        with_fake_path(%q(echo '{"fail-on": "warn", "format": "json", "output": "report.sarif", "fix": true, "recursive": true, "verbose": true, "disabled-rules": ["IG-001", "ig-020"]}')) do
           err = IO::Memory.new
           settings = Ignorelint::ProjectfilePolicy.fetch(doc, err, explicit: true)
           err.to_s.should be_empty
@@ -99,6 +99,7 @@ describe Ignorelint::ProjectfilePolicy do
           settings = settings.as(Ignorelint::PolicySettings)
           settings.fail_on.should eq(Ignorelint::Severity::Warn)
           settings.format.should eq(Ignorelint::OutputFormat::Json)
+          settings.output.should eq("report.sarif")
           settings.fix.should be_true
           settings.recursive.should be_true
           settings.verbose.should be_true
@@ -195,11 +196,12 @@ describe Ignorelint::ProjectfilePolicy do
 
     it "warns on unknown keys and skips bad values without failing" do
       with_pf_doc("projectfile.yaml", "x: 1\n") do |doc|
-        with_fake_path(%q(echo '{"fail-on": "bogus", "format": "bogus", "fix": "maybe", "disabled-rules": 42, "future-key": true}')) do
+        with_fake_path(%q(echo '{"fail-on": "bogus", "format": "bogus", "output": 42, "fix": "maybe", "disabled-rules": 42, "future-key": true}')) do
           err = IO::Memory.new
           settings = Ignorelint::ProjectfilePolicy.fetch(doc, err, explicit: true).as(Ignorelint::PolicySettings)
           err.to_s.should contain("fail-on")
           err.to_s.should contain("format")
+          err.to_s.should contain("output")
           err.to_s.should contain("fix")
           err.to_s.should contain("disabled-rules")
           err.to_s.should contain("unknown ignorelint policy key: future-key")

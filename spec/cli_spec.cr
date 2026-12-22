@@ -742,6 +742,44 @@ describe Ignorelint::CLI do
       end
     end
 
+    it "writes the report to the projectfile output path" do
+      with_fake_cli(%q(echo '{"fail-on": "info", "output": "file-report.json"}')) do
+        with_policy_dir("foo  \n") do
+          code, out, _ = run_cli([".gitignore"] of String)
+          code.should eq(1)
+          out.should be_empty
+          File.read("file-report.json").should contain("IG-")
+        end
+      end
+    end
+
+    it "prefers IGNORELINT_OUTPUT over the projectfile output" do
+      with_fake_cli(%q(echo '{"fail-on": "info", "output": "file-report.json"}')) do
+        with_policy_dir("foo  \n") do
+          with_env("IGNORELINT_OUTPUT", "env-report.json") do
+            code, _, _ = run_cli([".gitignore"] of String)
+            code.should eq(1)
+            File.exists?("env-report.json").should be_true
+            File.exists?("file-report.json").should be_false
+          end
+        end
+      end
+    end
+
+    it "prefers --output over IGNORELINT_OUTPUT and the projectfile output" do
+      with_fake_cli(%q(echo '{"fail-on": "info", "output": "file-report.json"}')) do
+        with_policy_dir("foo  \n") do
+          with_env("IGNORELINT_OUTPUT", "env-report.json") do
+            code, _, _ = run_cli(["--output=flag-report.json", ".gitignore"] of String)
+            code.should eq(1)
+            File.exists?("flag-report.json").should be_true
+            File.exists?("env-report.json").should be_false
+            File.exists?("file-report.json").should be_false
+          end
+        end
+      end
+    end
+
     it "applies disabled-rules from the projectfile" do
       with_fake_cli(%q(echo '{"disabled-rules": ["IG-003"]}')) do
         with_policy_dir("!!foo\n") do

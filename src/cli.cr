@@ -103,8 +103,11 @@ module Ignorelint
     # Path recorded in machine-readable reports instead of the linted one.
     @report_path : String? = nil
 
-    # File the report is written to instead of stdout, from `--output` or `IGNORELINT_OUTPUT`; nil or `-` is stdout.
+    # File the report is written to instead of stdout, from `--output`, `IGNORELINT_OUTPUT` or the projectfile; nil or `-` is stdout.
     @output : String? = nil
+
+    # True once `--output` was passed explicitly (env and file must not override it).
+    @output_set : Bool = false
 
     # Whether `--disable-ignore-pragma` was requested (directives parsed, never applied).
     @no_pragmas : Bool = false
@@ -398,6 +401,7 @@ module Ignorelint
       adopt_unset(@fail_on_set, policy.fail_on) { |fail_on| @fail_on = fail_on }
       adopt_unset(@fail_on_set, policy.no_fail) { |no_fail| @fail_on = nil if no_fail }
       adopt_unset(@format_set, policy.format) { |format| @format = format }
+      adopt_unset(@output_set, policy.output) { |path| @output = path }
       adopt_unset(@fix_set, policy.fix) { |fix| @fix = fix }
       adopt_unset(@recursive_set, policy.recursive) { |recursive| @recursive = recursive }
       adopt_unset(@verbose_set, policy.verbose) { |verbose| @verbose = verbose }
@@ -457,11 +461,17 @@ module Ignorelint
       apply_env_override("IGNORELINT_OVERRIDE_WARNING", Severity::Warn)
       apply_env_override("IGNORELINT_OVERRIDE_INFO", Severity::Info)
       @report_path ||= ENV["IGNORELINT_FILE_PATH_IN_REPORT"]?.presence
-      @output ||= ENV["IGNORELINT_OUTPUT"]?.presence
+      apply_env_output
       @err << "report to #{@output || "-"}\n" if @verbose
       @verbose = false if @quiet
       @overrides.merge!(@flag_overrides)
       0
+    end
+
+    # Applies the environment report path unless a flag claimed the option; the projectfile path stays when it is unset.
+    private def apply_env_output : Nil
+      env_output = ENV["IGNORELINT_OUTPUT"]?.presence
+      @output = env_output if env_output && !@output_set
     end
 
     # Applies a boolean env switch unless a flag claimed the option.
@@ -539,6 +549,7 @@ module Ignorelint
       @plain = input.option("plain", Bool)
       @report_path = input.option("file-path-in-report")
       @output = input.option("output")
+      @output_set = !@output.nil?
       if value = input.option("format")
         @format = OutputFormat.parse?(value) || raise ACON::Exception::InvalidOption.new("invalid --format value: #{value} (expected: #{OutputFormat.valid_values})")
         @format_set = true

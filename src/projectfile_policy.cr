@@ -11,6 +11,7 @@ module Ignorelint
     property fail_on : Severity?
     property no_fail : Bool?
     property format : OutputFormat?
+    property output : String?
     property fix : Bool?
     property recursive : Bool?
     property verbose : Bool?
@@ -20,13 +21,13 @@ module Ignorelint
     property override_warning : Set(String)?
     property override_info : Set(String)?
 
-    def initialize(@fail_on = nil, @format = nil, @fix = nil,
+    def initialize(@fail_on = nil, @format = nil, @output = nil, @fix = nil,
                    @recursive = nil, @verbose = nil, @disabled = nil,
                    @override_error = nil, @override_warning = nil, @override_info = nil)
     end
 
     def empty? : Bool
-      @fail_on.nil? && @no_fail.nil? && @format.nil? && @fix.nil? &&
+      @fail_on.nil? && @no_fail.nil? && @format.nil? && @output.nil? && @fix.nil? &&
         @recursive.nil? && @verbose.nil? && @disable_ignore_pragma.nil? && @disabled.nil? &&
         @override_error.nil? && @override_warning.nil? && @override_info.nil?
     end
@@ -149,6 +150,7 @@ module Ignorelint
             settings.fail_on = parse_severity(value, document, err)
           end
         when "format"    then settings.format = parse_format(value, document, err)
+        when "output"    then settings.output = parse_output(value, document, err)
         when "fix"       then settings.fix = parse_bool(value, document, err, name)
         when "recursive" then settings.recursive = parse_bool(value, document, err, name)
         when "verbose"   then settings.verbose = parse_bool(value, document, err, name)
@@ -186,6 +188,14 @@ module Ignorelint
         err << "warning: #{document}: ignoring format value (expected: #{OutputFormat.valid_values})\n"
       end
       parsed
+    end
+
+    # Accepts a non-empty report path; anything else warns and yields nil.
+    private def self.parse_output(value : JSON::Any, document : String, err : IO) : String?
+      path = value.as_s?
+      return path if path && !path.empty?
+      err << "warning: #{document}: ignoring output value (expected a file path)\n"
+      nil
     end
 
     # Accepts bools plus common spellings; anything else warns and yields nil.
