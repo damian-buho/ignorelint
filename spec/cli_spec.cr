@@ -196,7 +196,7 @@ describe Ignorelint::CLI do
         code, _, err = run_cli([path] of String)
         code.should eq(0)
         err.should contain("linting 1 file(s)…")
-        err.should match(/checked 1 file\(s\) in \d+ms \(0 fixes, \d+ pf-cli calls\)/)
+        err.should match(/checked 1 file in \d+ms \(0 fixes, \d+ pf-cli calls?\)/)
         err.should_not contain("warning")
         err.should_not contain("error")
       end
@@ -211,10 +211,24 @@ describe Ignorelint::CLI do
       end
     end
 
+    it "names the scanned directory on a bare run" do
+      with_policy_dir("# clean\n") do
+        _, _, err = run_cli([] of String)
+        err.should contain("scanning #{Dir.current}")
+      end
+    end
+
+    it "keeps the scan notice off stderr under --quiet" do
+      with_policy_dir("# clean\n") do
+        _, _, err = run_cli(["--quiet"] of String)
+        err.should_not contain("scanning")
+      end
+    end
+
     it "counts applied fixes in the timing line" do
       with_ignore_file("foo  \n") do |path|
         _, _, err = run_cli([path, "--fix"] of String)
-        err.should match(/\(1 fixes, /)
+        err.should match(/\(1 fix, /)
       end
     end
   end
@@ -266,8 +280,10 @@ describe Ignorelint::CLI do
 
     it "stays quiet about fixes under --quiet" do
       with_ignore_file("foo  \n") do |path|
-        _, _, err = run_cli(["--fix", "--quiet", path] of String)
+        code, _, err = run_cli(["--fix", "--quiet", path] of String)
+        code.should eq(0)
         err.should_not contain("Fixed")
+        File.read(path).should eq("foo\n")
       end
     end
 
@@ -330,9 +346,9 @@ describe Ignorelint::CLI do
 
     it "treats --dry-run as an alias of --diff" do
       with_ignore_file("!!foo\n", ".npmignore") do |path|
-        code, out, _ = run_cli(["--dry-run", path] of String)
-        code.should eq(1)
-        out.should contain("would fix #{path}:")
+        diff_code, diff_out, _ = run_cli(["--diff", path] of String)
+        dry_code, dry_out, _ = run_cli(["--dry-run", path] of String)
+        {dry_code, dry_out}.should eq({diff_code, diff_out})
         File.read(path).should eq("!!foo\n")
       end
     end
@@ -355,6 +371,16 @@ describe Ignorelint::CLI do
       end
     end
 
+    it "rejects a fix enabled by the projectfile when previewing" do
+      with_fake_cli(%q(echo '{"fix": true}')) do
+        with_policy_dir("!!foo\n") do
+          code, _, err = run_cli(["--diff", ".gitignore"] of String)
+          code.should eq(2)
+          err.should contain("cannot combine")
+        end
+      end
+    end
+
     it "prints no listing for clean files" do
       with_ignore_file("# just a comment\n") do |path|
         code, out, _ = run_cli(["--diff", path] of String)
@@ -365,6 +391,20 @@ describe Ignorelint::CLI do
   end
 
   describe "--stdin mode" do
+    it "previews fixes with --diff without writing" do
+      code, out, _ = run_cli(["--stdin", "--file=.npmignore", "--diff"] of String, "!!foo\n")
+      code.should eq(1)
+      out.should contain("would fix .npmignore:")
+      out.should contain("line 1: \"!!foo\" → \"foo\"")
+    end
+
+    it "summarises fixes on stderr with --fix" do
+      code, out, err = run_cli(["--stdin", "--file=.gitignore", "--fix"] of String, "foo  \n")
+      code.should eq(0)
+      out.should eq("foo\n")
+      err.should contain("Fixed 1 issue")
+    end
+
     it "lints piped content under the given name" do
       code, out, err = run_cli(["--stdin", "--file=.gitignore"] of String, "!!foo\n")
       code.should eq(1)
@@ -643,9 +683,10 @@ describe Ignorelint::CLI do
 
     it "keeps disabled issues out of --fix" do
       with_ignore_file("foo  \n") do |path|
-        code, _, _ = run_cli(["--fix", "--disabled-rules=IG-001", path] of String)
+        code, _, err = run_cli(["--fix", "--disabled-rules=IG-001", path] of String)
         code.should eq(0)
         File.read(path).should eq("foo  \n")
+        err.should_not contain("Fixed")
       end
     end
   end
@@ -691,20 +732,6 @@ describe Ignorelint::CLI do
   end
 
   describe "--recursive discovery" do
-    it "names the scanned directory on a bare run" do
-      with_policy_dir("# clean\n") do
-        _, _, err = run_cli([] of String)
-        err.should contain("scanning #{Dir.current}")
-      end
-    end
-
-    it "keeps the scan notice off stderr under --quiet" do
-      with_policy_dir("# clean\n") do
-        _, _, err = run_cli(["--quiet"] of String)
-        err.should_not contain("scanning")
-      end
-    end
-
     it "finds nested files, skipping .git, node_modules and symlinks" do
       dir = File.join("/tmp", "ignorelint-recursive-spec-#{Process.pid}-#{Random.rand(1_000_000)}")
       Dir.mkdir_p(File.join(dir, "sub", "nested"))

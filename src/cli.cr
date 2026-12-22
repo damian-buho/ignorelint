@@ -227,7 +227,7 @@ module Ignorelint
         .option("recursive", "r", description: "Search subdirectories for *ignore files (skips hidden dirs, node_modules, symlinks)")
         .option("fix", description: "Auto-fix deterministically fixable issues (#{Fixer.fixable_tags})")
         .option("diff", description: "Preview auto-fix changes without writing (cannot combine with --fix)")
-        .option("dry-run", description: "Alias of --diff: preview auto-fix changes without writing")
+        .option("dry-run", description: "Alias of --diff")
         .option("stdin", description: "Lint piped content instead of files (requires --file; a lone - path does the same)")
         .option("file", value_mode: :required, description: "Filename for --stdin input (drives format detection)")
         .option("disabled-rules", value_mode: ACON::Input::Option::Value[:required, :is_array], description: "Skip rules entirely (comma-separated tags, e.g. IG-001,IG-020)")
@@ -298,17 +298,17 @@ module Ignorelint
     private def lint_all : Int32
       return 2 unless claim_stdin_dash
 
-      # --fix writes while --diff/--dry-run only previews; combining them is a usage error.
-      if @fix && @diff
-        @err << "error: --fix cannot combine with --diff or --dry-run\n"
-        return 2
-      end
-
       policy = load_policy
       return 2 if policy.nil?
       apply_file_settings(policy)
       env_code = apply_env_overrides
       return env_code if env_code != 0
+
+      # --fix writes while --diff/--dry-run only previews; combining them is a usage error.
+      if @fix && @diff
+        @err << "error: --fix cannot combine with --diff or --dry-run\n"
+        return 2
+      end
 
       name = stdin_name if @stdin
       return 2 if @stdin && name.nil?
@@ -346,7 +346,7 @@ module Ignorelint
 
       formatter.finish(report)
       elapsed = (Time.instant - started).total_milliseconds.to_i
-      @err << "checked #{paths.size} file(s) in #{elapsed}ms (#{fixes} fixes, #{@pf_cli_calls} pf-cli calls)\n" unless @quiet
+      @err << "checked #{plural(paths.size, "file")} in #{elapsed}ms (#{plural(fixes, "fix", "fixes")}, #{plural(@pf_cli_calls, "pf-cli call")})\n" unless @quiet
       report_fix_summary(fixes, changed_files) if @fix
 
       exit_code
@@ -355,9 +355,14 @@ module Ignorelint
     # State-change summary after --fix, naming a discovered projectfile that shaped the run.
     private def report_fix_summary(fixes : Int32, changed_files : Int32) : Nil
       return if @quiet || fixes == 0
-      @err << "Fixed #{fixes} #{fixes == 1 ? "issue" : "issues"} across #{changed_files} #{changed_files == 1 ? "file" : "files"}"
-      @err << " (policy: #{@policy_source})" if @policy_source
-      @err << '\n'
+      summary = "Fixed #{plural(fixes, "issue")} across #{plural(changed_files, "file")}"
+      summary += " (policy: #{@policy_source})" if @policy_source
+      @err << summary << '\n'
+    end
+
+    # A count with its noun: "1 issue", "2 issues"; pass the plural when adding s is wrong.
+    private def plural(count : Int32, singular : String, plural : String? = nil) : String
+      "#{count} #{count == 1 ? singular : (plural || "#{singular}s")}"
     end
 
     # Whether the report goes to a file rather than stdout.
@@ -662,17 +667,33 @@ module Ignorelint
       result = Linter.lint(name, content, honor_pragmas: !@no_pragmas)
       result = without_disabled(result)
       result = with_overrides(result)
-      if @fix
-        content_lines = content.lines(chomp: false)
-        fixes, sort_fix = result.collect_fixes(content_lines)
-        @io << Fixer.apply_fixes(content_lines, fixes, sort_fix)
-        result = mark_fixed(result, fixes, sort_fix) unless fixes.empty? && sort_fix.nil?
-      end
+      result = fix_stdin(content, name, result) if @fix || @diff
+      report_stdin_summary(result) if @fix
       output = to_file? ? report : (@fix ? @err : @io)
       formatter.start(output)
       formatter.format_file(for_report(FileResult.new(name, result.issues), formatter), output)
       formatter.finish(output)
       should_fail?(result) ? 1 : 0
+    end
+
+    # Applies fixes to piped content, or previews them with --diff; returns the relabelled result.
+    private def fix_stdin(content : String, name : String, result : LintResult) : LintResult
+      content_lines = content.lines(chomp: false)
+      fixes, sort_fix = result.collect_fixes(content_lines)
+      if @diff
+        print_diff_preview(name, fixes, sort_fix) unless fixes.empty? && sort_fix.nil?
+        return result
+      end
+      @io << Fixer.apply_fixes(content_lines, fixes, sort_fix)
+      return result if fixes.empty? && sort_fix.nil?
+      mark_fixed(result, fixes, sort_fix)
+    end
+
+    # Fixed-count line for piped content, which has no files to count.
+    private def report_stdin_summary(result : LintResult) : Nil
+      return if @quiet
+      fixed = result.issues.count(&.severity.fixed?)
+      @err << "Fixed #{plural(fixed, "issue")}\n" if fixed > 0
     end
 
     # Reads piped input fully; the parameter is a seam for specs.

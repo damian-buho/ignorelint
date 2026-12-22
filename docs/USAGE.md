@@ -29,7 +29,7 @@ Options:
   -r, --recursive                                Search subdirectories for *ignore files (skips hidden dirs, node_modules, symlinks)
       --fix                                      Auto-fix deterministically fixable issues (IG-001,003,008,015,018,022,023,024)
       --diff                                     Preview auto-fix changes without writing (cannot combine with --fix)
-      --dry-run                                  Alias of --diff: preview auto-fix changes without writing
+      --dry-run                                  Alias of --diff
       --stdin                                    Lint piped content instead of files (requires --file; a lone - path does the same)
       --file=FILE                                Filename for --stdin input (drives format detection)
       --disabled-rules=DISABLED-RULES            Skip rules entirely (comma-separated tags, e.g. IG-001,IG-020) (multiple values allowed)
