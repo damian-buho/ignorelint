@@ -290,7 +290,7 @@ module Ignorelint
         @err << "error: --rules --format markdown writes one page per rule into a directory: name it with --output DIR\n"
         return 2
       end
-      @io << RulePages.write_all(dir) << " pages written to " << dir << "\n"
+      @io << plural(RulePages.write_all(dir), "page") << " written to " << dir << '\n'
       0
     end
 
@@ -330,7 +330,7 @@ module Ignorelint
       started = Time.instant
       fixes = 0
       changed_files = 0
-      @err << "linting #{paths.size} file(s)…\n" unless @quiet
+      @err << "linting #{plural(paths.size, "file")}…\n" unless @quiet
 
       # Three-phase formatter lifecycle: start → format each file → finish
       formatter.start(report)
@@ -352,17 +352,18 @@ module Ignorelint
       exit_code
     end
 
-    # State-change summary after --fix, naming a discovered projectfile that shaped the run.
-    private def report_fix_summary(fixes : Int32, changed_files : Int32) : Nil
+    # State-change summary after --fix; `files` is nil for stdin, which has none.
+    private def report_fix_summary(fixes : Int32, files : Int32? = nil) : Nil
       return if @quiet || fixes == 0
-      summary = "Fixed #{plural(fixes, "issue")} across #{plural(changed_files, "file")}"
+      summary = "Fixed #{plural(fixes, "issue")}"
+      summary += " across #{plural(files, "file")}" if files
       summary += " (policy: #{@policy_source})" if @policy_source
       @err << summary << '\n'
     end
 
-    # A count with its noun: "1 issue", "2 issues"; pass the plural when adding s is wrong.
-    private def plural(count : Int32, singular : String, plural : String? = nil) : String
-      "#{count} #{count == 1 ? singular : (plural || "#{singular}s")}"
+    # A count with its noun: "1 issue", "2 issues"; pass the plural form when adding s is wrong.
+    private def plural(count : Int32, singular : String, plural_form : String? = nil) : String
+      "#{count} #{count == 1 ? singular : (plural_form || "#{singular}s")}"
     end
 
     # Whether the report goes to a file rather than stdout.
@@ -669,10 +670,10 @@ module Ignorelint
       result = with_overrides(result)
       output = to_file? ? report : (@fix ? @err : @io)
       result = fix_stdin(content, name, result, output) if @fix || @diff
-      report_stdin_summary(result) if @fix
       formatter.start(output)
       formatter.format_file(for_report(FileResult.new(name, result.issues), formatter), output)
       formatter.finish(output)
+      report_fix_summary(result.issues.count(&.severity.fixed?)) if @fix
       should_fail?(result) ? 1 : 0
     end
 
@@ -687,13 +688,6 @@ module Ignorelint
       @io << Fixer.apply_fixes(content_lines, fixes, sort_fix)
       return result if fixes.empty? && sort_fix.nil?
       mark_fixed(result, fixes, sort_fix)
-    end
-
-    # Fixed-count line for piped content, which has no files to count.
-    private def report_stdin_summary(result : LintResult) : Nil
-      return if @quiet
-      fixed = result.issues.count(&.severity.fixed?)
-      @err << "Fixed #{plural(fixed, "issue")}\n" if fixed > 0
     end
 
     # Reads piped input fully; the parameter is a seam for specs.
@@ -762,7 +756,7 @@ module Ignorelint
       fixes.each do |fix|
         io << "line " << fix.line_number << ": " << preview_fix(fix) << '\n'
       end
-      io << "would reorder " << sort_fix.sorted_values.size << " lines\n" if sort_fix
+      io << "would reorder " << plural(sort_fix.sorted_values.size, "line") << '\n' if sort_fix
     end
 
     # Renders one fix as `"old" → "new"`, or `delete "old"` for deletions.

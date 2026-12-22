@@ -195,7 +195,7 @@ describe Ignorelint::CLI do
       with_ignore_file("# just a comment\n") do |path|
         code, _, err = run_cli([path] of String)
         code.should eq(0)
-        err.should contain("linting 1 file(s)…")
+        err.should contain("linting 1 file…")
         err.should match(/checked 1 file in \d+ms \(0 fixes, \d+ pf-cli calls?\)/)
         err.should_not contain("warning")
         err.should_not contain("error")
@@ -272,8 +272,10 @@ describe Ignorelint::CLI do
     it "names the discovered projectfile in the summary" do
       with_fake_cli(%q(echo '{"fix": true}')) do
         with_policy_dir("foo  \n") do
-          _, _, err = run_cli([] of String)
+          code, _, err = run_cli([] of String)
+          code.should eq(0)
           err.should contain("Fixed 1 issue across 1 file (policy: projectfile.yaml)")
+          File.read(".gitignore").should eq("foo\n")
         end
       end
     end
@@ -386,6 +388,16 @@ describe Ignorelint::CLI do
       with_fake_cli(%q(echo '{"fix": true}')) do
         with_policy_dir("!!foo\n") do
           code, _, err = run_cli(["--diff", ".gitignore"] of String)
+          code.should eq(2)
+          err.should contain("cannot combine")
+        end
+      end
+    end
+
+    it "rejects a fix enabled by the environment when previewing" do
+      with_ignore_file("!!foo\n") do |path|
+        with_env("IGNORELINT_FIX", "1") do
+          code, _, err = run_cli(["--diff", path] of String)
           code.should eq(2)
           err.should contain("cannot combine")
         end
