@@ -38,12 +38,15 @@ Every file goes through the same pipeline: universal checks, format-specific che
 | IG-023 | info | Unsorted rule | ✓ |
 | IG-024 | warn | Leading whitespace | ✓ |
 | IG-025 | info | Case mismatch: a literal path that matches nothing exists in another case | — |
+| IG-026 | info | Suppression directive: lists each directive and the codes it silences | — |
+| IG-027 | info | Hint: a known clutter path exists but is not ignored | — |
+| IG-028 | info | Shadowed rule: a rule under a directory another rule already ignores (gitignore-style formats) | ✓ |
 
 Severities are `error`, `warn`, and `info`; every code is emitted in all output formats. Any default can be changed for the whole run with `--error`, `--warning`, or `--info` (see [USAGE.md](../../USAGE.md)).
 
 ## Autofix
 
-`--fix` corrects the codes marked ✓ above: IG-001, IG-003, IG-008, IG-015, IG-018, IG-022, IG-023 and IG-024. Same-line fixes compose in one pass, line endings (LF or CRLF) are preserved, and the file is written atomically via temp file plus rename, keeping its permissions. Sorting is skipped while any pattern is negated, since negation order decides the match. Double negation is rewritten only in `.npmignore`, where npm’s matcher cancels each `!!` pair; every other format negates once and reads `!!x` as re-including a file named `!x`, so the finding names that file instead. Symlinks are linted but never rewritten. Fixed findings are relabelled `fixed` and no longer affect the exit code. `--diff` (or its alias `--dry-run`) previews the same changes without writing: it lists each replacement as `line N: "old" → "new"`, each deletion as `line N: delete "old"`, and any reordering as `would reorder N lines`, then reports the unfixed findings with the usual exit code. It cannot be combined with `--fix`.
+`--fix` corrects the codes marked ✓ above: IG-001, IG-003, IG-008, IG-015, IG-018, IG-022, IG-023, IG-024 and IG-028. Same-line fixes compose in one pass, line endings (LF or CRLF) are preserved, and the file is written atomically via temp file plus rename, keeping its permissions. Sorting is skipped while any pattern is negated, since negation order decides the match. Double negation is rewritten only in `.npmignore`, where npm’s matcher cancels each `!!` pair; every other format negates once and reads `!!x` as re-including a file named `!x`, so the finding names that file instead. A shadowed rule is deleted outright: the covering directory rule already ignores everything below it. Symlinks are linted but never rewritten. Fixed findings are relabelled `fixed` and no longer affect the exit code. `--diff` (or its alias `--dry-run`) previews the same changes without writing: it lists each replacement as `line N: "old" → "new"`, each deletion as `line N: delete "old"`, and any reordering as `would reorder N lines`, then reports the unfixed findings with the usual exit code. It cannot be combined with `--fix`.
 
 ## Suppressions
 

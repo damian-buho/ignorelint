@@ -56,6 +56,10 @@ describe Ignorelint::Fixer do
       Ignorelint::Fixer.fixable?(Ignorelint::Code::RedundantBuiltinExclude).should be_true
     end
 
+    it "returns true for IG-028 (shadowed rule)" do
+      Ignorelint::Fixer.fixable?(Ignorelint::Code::ShadowedRule).should be_true
+    end
+
     it "returns false for non-fixable codes" do
       Ignorelint::Fixer.fixable?(Ignorelint::Code::EmptyPattern).should be_false
       Ignorelint::Fixer.fixable?(Ignorelint::Code::ConsecutiveStar).should be_false

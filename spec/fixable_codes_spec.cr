@@ -40,6 +40,6 @@ describe "the fixable rule set" do
   end
 
   it "is rendered by Fixer.fixable_tags in the sorted help order" do
-    Ignorelint::Fixer.fixable_tags.should eq("IG-001,003,008,015,018,022,023,024")
+    Ignorelint::Fixer.fixable_tags.should eq("IG-001,003,008,015,018,022,023,024,028")
   end
 end

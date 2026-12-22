@@ -68,6 +68,7 @@ module Ignorelint
     Code::CaseMismatch            => "IG-025",
     Code::SuppressionDirective    => "IG-026",
     Code::Hint                    => "IG-027",
+    Code::ShadowedRule            => "IG-028",
   }
 
   # Every known diagnostic tag in upper case, for override validation.
@@ -101,6 +102,7 @@ module Ignorelint
     Code::CaseMismatch            => "Case mismatch",
     Code::SuppressionDirective    => "Suppression directive",
     Code::Hint                    => "Hint",
+    Code::ShadowedRule            => "Shadowed rule",
   }
 
   enum Code
@@ -131,6 +133,7 @@ module Ignorelint
     CaseMismatch
     SuppressionDirective
     Hint
+    ShadowedRule
 
     def tag : String
       CODE_TAG_MAP[self]? || "IG-???"

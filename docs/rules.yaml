@@ -115,3 +115,7 @@ org:
             title: "Hint"
             autofix: false
             severity: info
+          - id: IG-028
+            title: "Shadowed rule"
+            autofix: true
+            severity: info

@@ -40,6 +40,7 @@ module Ignorelint
       Code::CaseMismatch            => "info",
       Code::SuppressionDirective    => "info",
       Code::Hint                    => "info",
+      Code::ShadowedRule            => "info",
     }
 
     # What a code reports, beyond its title.
@@ -55,6 +56,7 @@ module Ignorelint
       Code::CaseMismatch          => "A literal path that matches nothing exists in another case.",
       Code::SuppressionDirective  => "Lists each `# ignorelint: disable-next-line` directive and the codes it silences.",
       Code::Hint                  => "A file a known pattern names exists but is not ignored.",
+      Code::ShadowedRule          => "Only in gitignore-style formats: a directory rule ignores everything below it, so a rule under that directory can never decide.",
     }
 
     FORMATS = {"yaml", "markdown"}

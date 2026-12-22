@@ -570,6 +570,58 @@ describe Ignorelint::Linter do
     end
   end
 
+  describe "gitignore: shadowed rule" do
+    it "reports a rule under an ignored directory, in either order" do
+      [
+        ".cursor/worktrees/\n.cursor/worktrees/**/.cursor/rules/\n",
+        ".cursor/worktrees/**/.cursor/rules/\n.cursor/worktrees/\n",
+      ].each do |content|
+        {".gitignore", ".cursorignore"}.each do |name|
+          issues = Ignorelint::Linter.lint(name, content).issues.select(&.code.shadowed_rule?)
+          issues.size.should eq(1)
+          issues.first.message.should contain("\".cursor/worktrees/\"")
+        end
+      end
+    end
+
+    it "reports a nested directory and an anchored prefix" do
+      Ignorelint::Linter.lint(".gitignore", "a/\na/b/\n").issues.any?(&.code.shadowed_rule?).should be_true
+      Ignorelint::Linter.lint(".gitignore", "/a/\na/**/c\n").issues.any?(&.code.shadowed_rule?).should be_true
+    end
+
+    it "stays silent without an exact prefix, for a glob directory or with a negation" do
+      [
+        "a/\nb/a/x\n",
+        "*.log\nx.log\n",
+        "a/\n!a/\n",
+        "a/\na/\n",
+        "a\\*/\na*/b\n",
+        "build\nbuild/x\n",
+        "a/../b/\na/../b/c\n",
+      ].each do |content|
+        Ignorelint::Linter.lint(".gitignore", content).issues.none?(&.code.shadowed_rule?).should be_true
+      end
+    end
+
+    it "reports through comments and blanks, and once per chained rule" do
+      Ignorelint::Linter.lint(".gitignore", "a/\n\n# note\na/b/\n")
+        .issues.count(&.code.shadowed_rule?).should eq(1)
+      Ignorelint::Linter.lint(".gitignore", "a/\na/b/\na/b/c/\n")
+        .issues.count(&.code.shadowed_rule?).should eq(2)
+    end
+
+    it "skips dockerignore, whose driver differs" do
+      Ignorelint::Linter.lint(".dockerignore", "a/\na/b/\n").issues.none?(&.code.shadowed_rule?).should be_true
+    end
+
+    it "is deleted by --fix" do
+      content = "a/\na/b/\n"
+      result = Ignorelint::Linter.lint(".gitignore", content)
+      fixes, sort_fix = result.collect_fixes(content.lines(chomp: false))
+      Ignorelint::Fixer.apply_fixes(content.lines(chomp: false), fixes, sort_fix).should eq("a/\n")
+    end
+  end
+
   # -- Clean file (no issues) ---------------------------------------------
 
   describe "clean files" do

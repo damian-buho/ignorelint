@@ -49,6 +49,7 @@ module Ignorelint
     Code::LeadingWhitespace,
     Code::SlashNoEffect,
     Code::RedundantBuiltinExclude,
+    Code::ShadowedRule,
   }
 
   # The fixer module. Uses `extend self` so methods can be called as
@@ -90,6 +91,7 @@ module Ignorelint
       when .leading_whitespace?        then fix_leading_whitespace(pat)
       when .slash_no_effect?           then fix_slash_no_effect(pat)
       when .redundant_builtin_exclude? then fix_redundant_builtin_exclude(pat)
+      when .shadowed_rule?             then fix_shadowed_rule(pat)
       end
     end
 
@@ -352,6 +354,11 @@ module Ignorelint
         fixed = fixed.rchop('/')
       end
       Fix.new(:slash_no_effect, pat.line, pat.raw, fixed)
+    end
+
+    # Deletes a rule under a directory another rule already ignores.
+    private def fix_shadowed_rule(pat : Pattern) : Fix
+      Fix.new(:shadowed_rule, pat.line, pat.raw, "")
     end
 
     # Fix: delete the redundant built-in exclude (empty replacement = deletion).

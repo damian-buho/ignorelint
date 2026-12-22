@@ -20,6 +20,7 @@
 #
 #   - `CommonGlob` — glob-validity checks shared by most formats
 #   - `Conflicts` — adjacent ignore/negation pair detection
+#   - `Shadowed` — rules unreachable under an ignored directory
 #
 # The `GitignoreStyleLinter` struct combines these checks by calling them
 # in sequence. This composition pattern avoids deep inheritance hierarchies
@@ -27,13 +28,15 @@
 require "../format_linter"
 require "./common_glob"
 require "./conflicts"
+require "./shadowed"
 
 module Ignorelint
   # The linter adapter for gitignore-style files.
   #
-  # Combines two sets of checks:
+  # Combines three sets of checks:
   #   1. `CommonGlob.check` — shared glob-validity rules (IG-009, IG-010)
   #   2. `Conflicts.check` — cross-pattern conflict detection (IG-012)
+  #   3. `Shadowed.check` — rules under an ignored directory (IG-028)
   #
   # This is a `struct` that `include FormatLinter`. The struct is instantiated
   # once in `FormatLinterRegistry::LINTERS` and reused for every file.
@@ -45,9 +48,10 @@ module Ignorelint
       Checks::CommonGlob.check(pat)
     end
 
-    # Check the full pattern list for cross-pattern conflicts.
+    # Check the full pattern list for cross-pattern conflicts and shadowing.
     def check_patterns(patterns : Array(Pattern), issues : Array(Issue)) : Nil
       Checks::Conflicts.check(patterns, issues)
+      Checks::Shadowed.check(patterns, issues)
     end
   end
 end
