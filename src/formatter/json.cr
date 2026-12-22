@@ -60,11 +60,11 @@ module Ignorelint
               @results.each do |result|
                 result.issues.each do |issue|
                   json.object do
-                    json.field "file", result.path
+                    json.field "file", scrub_utf8(result.path)
                     json.field "line", issue.line
                     json.field "severity", severity_to_json(issue.severity)
                     json.field "code", issue.code.tag
-                    json.field "message", issue.message
+                    json.field "message", scrub_utf8(issue.message)
                   end
                 end
               end

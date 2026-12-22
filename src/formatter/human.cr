@@ -56,11 +56,15 @@ module Ignorelint
     # The severity label is left-aligned to `SEVERITY_WIDTH` characters and
     # optionally colored (when `@color` is true).
     def format_file(result : FileResult, io : IO) : Nil
+      if error = result.error
+        io << "error: " << strip_control(result.path) << ": " << strip_control(error) << '\n'
+        return
+      end
       if result.issues.empty?
         return if @quiet
-        return io << sanitize(result.path) << " is valid\n" if @plain
+        return io << strip_control(result.path) << " is valid\n" if @plain
         check = @color ? "\e[32m✔\e[0m" : "✔"
-        io << check << ' ' << sanitize(result.path) << " is valid\n"
+        io << check << ' ' << strip_control(result.path) << " is valid\n"
         return
       end
 
@@ -68,8 +72,8 @@ module Ignorelint
 
       result.issues.each do |issue|
         label = format_severity(issue.severity)
-        io << label << ' ' << sanitize(result.path) << ':' << issue.line << ' ' \
-          << '[' << issue.code.tag << "] " << sanitize(issue.message) << '\n'
+        io << label << ' ' << strip_control(result.path) << ':' << issue.line << ' ' \
+          << '[' << issue.code.tag << "] " << strip_control(issue.message) << '\n'
       end
     end
 
@@ -79,14 +83,8 @@ module Ignorelint
 
     # Writes one undecorated `path:line [CODE] severity: message` record.
     private def format_plain(path : String, issue : Issue, io : IO) : Nil
-      io << sanitize(path) << ':' << issue.line << " [" << issue.code.tag << "] " \
-                                                                              << issue.severity.to_s.downcase << ": " << sanitize(issue.message) << '\n'
-    end
-
-    # Strip control characters so hostile pattern text cannot inject
-    # terminal escape sequences or break the one-issue-per-line layout.
-    private def sanitize(text : String) : String
-      text.gsub(/[\x00-\x1F\x7F]/, "")
+      io << strip_control(path) << ':' << issue.line << " [" << issue.code.tag << "] " \
+                                                                                   << issue.severity.to_s.downcase << ": " << strip_control(issue.message) << '\n'
     end
 
     # Format the severity label with optional ANSI color codes.

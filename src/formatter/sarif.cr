@@ -55,7 +55,7 @@ module Ignorelint
         file_result.issues.each do |issue|
           rule_id = issue.code.tag
           rules[rule_id] ||= {id: rule_id, desc: short_desc(issue)}
-          locations << {file: file_result.path, line: issue.line, message: issue.message, severity: issue.severity, rule_id: rule_id}
+          locations << {file: scrub_utf8(file_result.path), line: issue.line, message: scrub_utf8(issue.message), severity: issue.severity, rule_id: rule_id}
         end
       end
 

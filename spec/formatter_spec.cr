@@ -7,6 +7,41 @@ require "json"
 require "xml"
 require "./support/golden_fixture"
 
+describe "non-UTF-8 input" do
+  it "keeps every formatter’s output valid UTF-8" do
+    # A lone latin-1 byte: invalid UTF-8 on its own, legal in ignore files and filenames.
+    bad = "caf\xE9"
+    issue = make_issue(1, "Trailing whitespace in \"#{bad}  \"", :warn, :trailing_whitespace)
+    [
+      Ignorelint::HumanFormatter.new(false),
+      Ignorelint::GnuFormatter.new,
+      Ignorelint::JsonFormatter.new,
+      Ignorelint::CheckstyleFormatter.new,
+      Ignorelint::JunitFormatter.new,
+      Ignorelint::GitlabCodeclimateFormatter.new,
+      Ignorelint::CodacyFormatter.new,
+      Ignorelint::SonarqubeFormatter.new,
+      Ignorelint::SarifFormatter.new,
+    ].each do |formatter|
+      io = IO::Memory.new
+      formatter.start(io)
+      formatter.format_file(make_result("#{bad}.gitignore", [issue]), io)
+      formatter.format_file(make_result(bad, [] of Ignorelint::Issue), io)
+      formatter.finish(io)
+      output = io.to_s
+      output.valid_encoding?.should be_true
+      JSON.parse(output) if output.lstrip.starts_with?('{') || output.lstrip.starts_with?('[')
+    end
+  end
+
+  it "strips 8-bit CSI so terminals cannot be driven by pattern text" do
+    io = IO::Memory.new
+    Ignorelint::HumanFormatter.new(false).format_file(
+      make_result(".gitignore", [make_issue(1, "bad\u009B31m", :warn)]), io)
+    io.to_s.should_not contain("\u009B")
+  end
+end
+
 describe Ignorelint::OutputFormat do
   describe ".parse?" do
     it "parses human" do
@@ -78,7 +113,7 @@ describe Ignorelint::HumanFormatter do
     ]), io)
     f.finish(io)
     output = io.to_s
-    output.should contain("warn:")
+    output.should contain("\e[38;5;208m")
     output.should contain("[IG-001]")
     output.should contain(".gitignore:1")
     output.should contain("Trailing whitespace")
@@ -114,6 +149,7 @@ describe Ignorelint::HumanFormatter do
     ]), io)
     f.finish(io)
     output = io.to_s
+    output.should contain("\e[32m")
     output.should contain("fixed:")
     output.should contain("[IG-022]")
   end
@@ -228,6 +264,15 @@ describe Ignorelint::CheckstyleFormatter do
     errors[0]["line"].should eq("1")
     errors[0]["severity"].should eq("error")
     errors[0]["source"].should match(/^ignorelint\.IG-/)
+  end
+
+  it "maps a fixed issue to the info severity in checkstyle" do
+    io = IO::Memory.new
+    f = Ignorelint::CheckstyleFormatter.new
+    f.start(io)
+    f.format_file(make_result(".gitignore", [make_issue(1, "Fixed", :fixed)]), io)
+    f.finish(io)
+    XML.parse(io.to_s).xpath_nodes("//file/error")[0]["severity"].should eq("info")
   end
 
   it "maps severity levels correctly" do
@@ -536,20 +581,21 @@ describe Ignorelint::GitlabCodeclimateFormatter do
     issue["location"]["lines"]["begin"].as_i.should eq(5)
   end
 
-  it "fingerprints by rule and location, not by wording" do
-    render_one = ->(path : String, line : Int32, message : String) do
+  it "fingerprints by rule, location and message" do
+    render_one = ->(path : String, line : Int32, message : String, code : Ignorelint::Code) do
       io = IO::Memory.new
       f = Ignorelint::GitlabCodeclimateFormatter.new
       f.start(io)
-      f.format_file(make_result(path, [make_issue(line, message, :error)]), io)
+      f.format_file(make_result(path, [make_issue(line, message, :error, code)]), io)
       f.finish(io)
       JSON.parse(io.to_s).as_a[0]["fingerprint"].as_s
     end
 
-    first = render_one.call(".gitignore", 5, "One wording")
-    render_one.call(".gitignore", 5, "Another wording").should eq(first)
-    render_one.call(".gitignore", 6, "One wording").should_not eq(first)
-    render_one.call(".npmignore", 5, "One wording").should_not eq(first)
+    first = render_one.call(".gitignore", 5, "One wording", Ignorelint::Code::TrailingWhitespace)
+    render_one.call(".gitignore", 5, "Another wording", Ignorelint::Code::TrailingWhitespace).should_not eq(first)
+    render_one.call(".gitignore", 6, "One wording", Ignorelint::Code::TrailingWhitespace).should_not eq(first)
+    render_one.call(".npmignore", 5, "One wording", Ignorelint::Code::TrailingWhitespace).should_not eq(first)
+    render_one.call(".gitignore", 5, "One wording", Ignorelint::Code::DuplicateRule).should_not eq(first)
   end
 
   it "maps severity onto the Code Climate vocabulary" do

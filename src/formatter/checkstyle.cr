@@ -8,8 +8,8 @@
 # and IDE plugins that aggregate lint results from multiple tools:
 #
 #   ```xml
-#   <?xml version="1.0" encoding="UTF-8"?>
-#   <checkstyle version="10.12.0">
+#   <?xml version="1.0"?>
+#   <checkstyle version="3.2.1">
 #     <file name=".gitignore">
 #       <error line="3" severity="warning" message="Trailing whitespace" source="ignorelint.IG-001"/>
 #     </file>
@@ -19,21 +19,13 @@
 # This is a batch formatter — it collects results during `format_file` and
 # emits the complete XML document in `finish`.
 #
-# ## Crystal note: `@results : Array(FileResult)?`
-#
-# The instance variable `@results` is declared as a nilable type
-# (`Array(FileResult)?` — meaning `Array(FileResult) | Nil`). This is because
-# Crystal requires all instance variables to be initialized in the constructor,
-# but `CheckstyleFormatter` has no explicit `initialize`. Instead, we use
-# `@results ||= [] of FileResult` (lazy initialization) and `@results.not_nil!`
-# to tell the compiler the value is definitely not nil after assignment.
-#
 # ## Crystal note: `XML::Builder`
 #
 # Crystal's `XML::Builder` provides a streaming XML API. Each `xml.element`
 # call writes directly to the underlying `IO`. Block-form elements automatically
 # generate opening and closing tags.
 require "xml"
+require "../version"
 
 module Ignorelint
   class CheckstyleFormatter < BatchFormatter
@@ -48,17 +40,17 @@ module Ignorelint
       xml = XML::Builder.new(io)
       xml.indent = 0
       xml.document do
-        xml.element("checkstyle", version: "10.12.0") do
+        xml.element("checkstyle", version: VERSION) do
           results.each do |result|
             errors = result.issues
             next if errors.empty?
 
-            xml.element("file", name: result.path) do
+            xml.element("file", name: strip_control(result.path)) do
               errors.each do |issue|
                 xml.element("error",
                   line: issue.line.to_s,
                   severity: severity_to_checkstyle(issue.severity),
-                  message: issue.message,
+                  message: strip_control(issue.message),
                   source: "ignorelint.#{issue.code.tag}")
               end
             end

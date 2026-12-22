@@ -30,11 +30,12 @@ module Ignorelint
     private def write_suite(xml : XML::Builder, result : FileResult) : Nil
       return if result.issues.empty?
 
+      path = strip_control(result.path)
       xml.element("testsuite",
-        name: result.path,
+        name: path,
         tests: result.issues.size.to_s,
         failures: result.issues.count { |issue| !issue.severity.fixed? }.to_s) do
-        result.issues.each { |issue| write_case(xml, result.path, issue) }
+        result.issues.each { |issue| write_case(xml, path, issue) }
       end
     end
 

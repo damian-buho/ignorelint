@@ -7,7 +7,7 @@
       "Bug Risk"
     ],
     "severity": "major",
-    "fingerprint": "1371a77974c063d3c8b26a6b625e0aba158edf75",
+    "fingerprint": "07885cd8f8bda41893365c62f48b5c129383e179",
     "location": {
       "path": ".gitignore",
       "lines": {
@@ -24,7 +24,7 @@
       "Bug Risk"
     ],
     "severity": "critical",
-    "fingerprint": "dd939597035a927132ace0b56f05a7c22dff11bf",
+    "fingerprint": "6966217dd0bd959e4d610eadf3a060e547db5a1a",
     "location": {
       "path": ".gitignore",
       "lines": {
@@ -41,7 +41,7 @@
       "Bug Risk"
     ],
     "severity": "minor",
-    "fingerprint": "73540590609c52eef6504e0dc82a5eb3c9ad2dd3",
+    "fingerprint": "fd6af8619fc69e5a4db8951f6d0ba077ce821ef9",
     "location": {
       "path": ".gitignore",
       "lines": {
@@ -58,7 +58,7 @@
       "Bug Risk"
     ],
     "severity": "info",
-    "fingerprint": "8ac6aee998d3c672b6bc9d2e76e91947b95a5145",
+    "fingerprint": "812940016c64bbd1817c4162ea2c6e9571810742",
     "location": {
       "path": ".gitignore",
       "lines": {
@@ -75,7 +75,7 @@
       "Bug Risk"
     ],
     "severity": "major",
-    "fingerprint": "41d603b17f519b334b5f9b4cbeec4402cdd8ff6b",
+    "fingerprint": "bf35f680b53c376c88df03045eadb38aa0dcce73",
     "location": {
       "path": "sub/.npmignore",
       "lines": {

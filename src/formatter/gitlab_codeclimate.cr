@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-# GitLab `codequality` Code Climate JSON; `fingerprint` is a SHA1 of rule, path and line.
+# GitLab `codequality` Code Climate JSON; `fingerprint` is a SHA1 of rule, path, line and message.
 require "digest/sha1"
 require "json"
 
@@ -27,7 +27,7 @@ module Ignorelint
               json.field "fingerprint", fingerprint(path, issue)
               json.field "location" do
                 json.object do
-                  json.field "path", path
+                  json.field "path", scrub_utf8(path)
                   json.field "lines" do
                     json.object do
                       json.field "begin", issue.line
@@ -43,9 +43,9 @@ module Ignorelint
       io << '\n'
     end
 
-    # Stable identity for one finding: rule plus location, message excluded.
+    # Stable identity for one finding: rule, location and message, so same-line findings stay distinct.
     private def fingerprint(path : String, issue : Issue) : String
-      Digest::SHA1.hexdigest("#{issue.code.tag}\n#{path}\n#{issue.line}")
+      Digest::SHA1.hexdigest("#{issue.code.tag}\n#{path}\n#{issue.line}\n#{issue.message}")
     end
 
     # Maps our severities onto the closed Code Climate vocabulary.

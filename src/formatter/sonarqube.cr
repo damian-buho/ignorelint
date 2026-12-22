@@ -27,7 +27,7 @@ module Ignorelint
                   json.field "primaryLocation" do
                     json.object do
                       json.field "message", strip_control(issue.message)
-                      json.field "filePath", path
+                      json.field "filePath", scrub_utf8(path)
                       json.field "textRange" do
                         json.object do
                           json.field "startLine", issue.line

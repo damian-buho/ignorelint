@@ -15,7 +15,7 @@ module Ignorelint
         json.array do
           each_issue do |path, issue|
             json.object do
-              json.field "filename", path
+              json.field "filename", scrub_utf8(path)
               json.field "patternId", issue.code.tag
               json.field "message", strip_control(issue.message)
               json.field "line", issue.line

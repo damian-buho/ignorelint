@@ -51,7 +51,10 @@ module Ignorelint
     # All issues found in this file (may be empty if the file is clean).
     getter issues : Array(Issue)
 
-    def initialize(@path : String, @issues : Array(Issue))
+    # Why the file could not be checked, if it could not; nil when `issues` is the whole answer.
+    getter error : String?
+
+    def initialize(@path : String, @issues : Array(Issue), @error : String? = nil)
     end
   end
 
@@ -93,9 +96,16 @@ module Ignorelint
       end
     end
 
-    # Strips control characters so hostile pattern text cannot break the layout.
+    # Strips control characters (C0, DEL and C1) so hostile pattern text cannot break the layout.
+    #
+    # `scrub` first: the regex would raise on invalid UTF-8, and ignore files are byte streams.
     protected def strip_control(text : String) : String
-      text.gsub(/[\x00-\x1F\x7F]/, "")
+      scrub_utf8(text).gsub(/[\x00-\x1F\x7F-\x9F]/, "")
+    end
+
+    # Replaces invalid UTF-8 bytes with U+FFFD so machine-readable documents stay valid.
+    protected def scrub_utf8(text : String) : String
+      text.scrub
     end
   end
 
