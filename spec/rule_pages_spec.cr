@@ -38,7 +38,7 @@ describe Ignorelint::RulePages do
   end
 
   it "writes a page per code and an index linking each" do
-    dir = File.join(Dir.tempdir, "ignorelint-rule-pages-#{Process.pid}")
+    dir = File.join(Dir.tempdir, "ignorelint-rule-pages-#{Process.pid}-#{Random.rand(1_000_000)}")
     begin
       Ignorelint::RulePages.write_all(dir).should eq(Ignorelint::Code.values.size + 1)
       File.read(File.join(dir, "IG-001.md")).should start_with("# IG-001: Trailing whitespace\n")
@@ -57,7 +57,7 @@ describe Ignorelint::RulePages do
   end
 
   it "writes the catalog to --output, and markdown pages into the --output directory" do
-    dir = File.join(Dir.tempdir, "ignorelint-rules-output-#{Process.pid}")
+    dir = File.join(Dir.tempdir, "ignorelint-rules-output-#{Process.pid}-#{Random.rand(1_000_000)}")
     Dir.mkdir_p(dir)
     begin
       catalog = File.join(dir, "rules.yaml")

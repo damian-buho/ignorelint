@@ -169,7 +169,8 @@ module Ignorelint
       end
 
       result = lines.join(eol)
-      result += eol if had_final_newline && !result.ends_with?(eol)
+      # join writes one separator between lines; the original final newline is one more.
+      result += eol if had_final_newline
       result
     end
 
@@ -177,7 +178,7 @@ module Ignorelint
     private def detect_eol(content_lines : Array(String)) : String
       crlf = content_lines.count(&.ends_with?("\r\n"))
       lf = content_lines.count { |line| line.ends_with?('\n') && !line.ends_with?("\r\n") }
-      crlf > 0 && crlf >= lf ? "\r\n" : "\n"
+      crlf > lf ? "\r\n" : "\n"
     end
 
     # Compose same-line fixes: each fix is recomputed on the evolving text
@@ -247,12 +248,16 @@ module Ignorelint
     private def apply_sort_fix(lines : Array(String), sort_fix : SortFix) : Array(String)
       return lines unless sort_fix.needed?
 
-      # Map original line-number-based indices to current array positions
-      # After deletions, indices shift. We need to find where the active lines
-      # are now. The SortFix was built with original indices; after deletions
-      # the lines moved. We use a simpler approach: find all non-blank,
-      # non-comment lines and sort their content.
+      # A BOM marks the file, not the line it sits on: sort without it, re-attach at the start.
       result = lines.dup
+      bom = ""
+      if first = result.first?
+        if first.starts_with?('\uFEFF')
+          bom = "\uFEFF"
+          result[0] = first.lchop('\uFEFF')
+        end
+      end
+
       active_positions = [] of Int32
       has_negation = false
       result.each_with_index do |line, i|
@@ -274,6 +279,7 @@ module Ignorelint
         result[pos] = sorted_values[i]
       end
 
+      result[0] = bom + result[0] unless bom.empty? || result.empty?
       result
     end
 

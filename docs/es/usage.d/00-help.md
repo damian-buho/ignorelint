@@ -19,12 +19,12 @@ Arguments:
 Options:
       --fail-on=FAIL-ON                          Exit non-zero at this severity or worse (error|warn|info|none, default: error)
       --no-fail                                  Report every finding but always exit 0 (beats --fail-on)
-      --plain                                    Human output as one undecorated path:line [CODE] severity: message record per line
+      --plain                                    Human output as one undecorated path:line [CODE] severity: message record per line; a clean file prints "<path> is valid"
       --file-path-in-report=FILE-PATH-IN-REPORT  Record this path instead of the linted one in machine-readable reports
       --format=FORMAT                            Output format (human|tty|gnu|json|checkstyle|junit|gitlab_codeclimate|codacy|sonarqube|sarif, default: human)
   -r, --recursive                                Search subdirectories for *ignore files (skips hidden dirs, node_modules, symlinks)
-      --fix                                      Auto-fix deterministically fixable issues (IG-001,003,008,015,018,022,023,024)
-      --diff                                     Preview auto-fix changes without writing (cannot combine with --fix)
+      --fix                                      Auto-fix deterministically fixable issues (IG-001,003,008,015,018,022,023,024,028)
+      --diff                                     Preview auto-fix changes on stderr without writing (cannot combine with --fix)
       --dry-run                                  Alias of --diff
       --stdin                                    Lint piped content instead of files (requires --file; a lone - path does the same)
       --file=FILE                                Filename for --stdin input (drives format detection)

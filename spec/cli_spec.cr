@@ -48,10 +48,22 @@ private def with_color_env(key : String? = nil, value : String? = nil, & : -> T)
   end
 end
 
+# Runs an example without inherited ignorelint knobs; a spec that needs one sets it itself.
+private def with_isolated_env(& : -> T) : T forall T
+  keys = ENV.keys.select { |key| key.starts_with?("IGNORELINT_") || key == "SHELL_VERBOSITY" }
+  saved = keys.map { |key| {key, ENV[key]} }
+  keys.each { |key| ENV.delete(key) }
+  begin
+    yield
+  ensure
+    saved.each { |key, value| ENV[key] = value }
+  end
+end
+
 private def run_cli(args : Array(String), input : String = "") : {Int32, String, String}
   io = IO::Memory.new
   err = IO::Memory.new
-  code = with_env("SHELL_VERBOSITY", ENV["SHELL_VERBOSITY"]?) { Ignorelint::CLI.new(io, err, IO::Memory.new(input)).main(args) }
+  code = Ignorelint::CLI.new(io, err, IO::Memory.new(input)).main(args)
   {code, io.to_s, err.to_s}
 end
 
@@ -139,6 +151,10 @@ private def without_any_cli(& : -> T) : T forall T
 end
 
 describe Ignorelint::CLI do
+  around_each do |example|
+    with_isolated_env { example.run }
+  end
+
   describe "--fail-on vs IGNORELINT_FAIL_ON precedence" do
     it "defaults to fail on error" do
       with_ignore_file("foo  \n") do |path|
@@ -252,6 +268,14 @@ describe Ignorelint::CLI do
       end
     end
 
+    it "does not label a fix that changed nothing" do
+      with_ignore_file("a\\/\\/b\n") do |path|
+        _, out, _ = run_cli(["--fix", path] of String)
+        out.should_not match(/fixed: .*\[IG-022\]/)
+        File.read(path).should eq("a\\/\\/b\n")
+      end
+    end
+
     it "summarises fixed issues and changed files" do
       with_ignore_file("foo  \n") do |first|
         with_ignore_file("bar  \n") do |second|
@@ -308,60 +332,61 @@ describe Ignorelint::CLI do
   end
 
   describe "--diff preview" do
-    it "lists replacements, writes nothing, exits per unfixed issues" do
+    it "lists replacements on stderr, writes nothing, exits per unfixed issues" do
       with_ignore_file("!!foo\n", ".npmignore") do |path|
-        code, out, _ = run_cli(["--diff", path] of String)
+        code, _, err = run_cli(["--diff", path] of String)
         code.should eq(1)
-        out.should contain("would fix #{path}:")
-        out.should contain("line 1: \"!!foo\" → \"foo\"")
+        err.should contain("would fix #{path}:")
+        err.should contain("line 1: \"!!foo\" → \"foo\"")
         File.read(path).should eq("!!foo\n")
       end
     end
 
     it "proposes no rewrite for !! where git reads it as a literal" do
       with_ignore_file("!!foo\n") do |path|
-        code, out, _ = run_cli(["--diff", path] of String)
+        code, _, err = run_cli(["--diff", path] of String)
         code.should eq(1)
-        out.should_not contain("would fix")
+        err.should_not contain("would fix")
       end
     end
 
     it "lists deletions" do
       with_ignore_file("*.log\n*.log\n") do |path|
-        code, out, _ = run_cli(["--diff", path] of String)
+        code, _, err = run_cli(["--diff", path] of String)
         code.should eq(0)
-        out.should contain("would fix #{path}:")
-        out.should contain("line 2: delete \"*.log\"")
+        err.should contain("would fix #{path}:")
+        err.should contain("line 2: delete \"*.log\"")
         File.read(path).should eq("*.log\n*.log\n")
       end
     end
 
     it "reports the reorder count for unsorted files" do
       with_ignore_file("zebra\nalpha\n") do |path|
-        code, out, _ = run_cli(["--diff", path] of String)
+        code, _, err = run_cli(["--diff", path] of String)
         code.should eq(0)
-        out.should contain("would fix #{path}:")
-        out.should contain("would reorder 2 lines")
+        err.should contain("would fix #{path}:")
+        err.should contain("would reorder 2 lines")
         File.read(path).should eq("zebra\nalpha\n")
       end
     end
 
     it "treats --dry-run as an alias of --diff" do
       with_ignore_file("!!foo\n", ".npmignore") do |path|
-        diff_code, diff_out, _ = run_cli(["--diff", path] of String)
-        dry_code, dry_out, _ = run_cli(["--dry-run", path] of String)
-        {dry_code, dry_out}.should eq({diff_code, diff_out})
+        diff_code, diff_out, diff_err = run_cli(["--diff", path] of String)
+        dry_code, dry_out, dry_err = run_cli(["--dry-run", path] of String)
+        {dry_code, dry_out, dry_err}.should eq({diff_code, diff_out, diff_err})
         File.read(path).should eq("!!foo\n")
       end
     end
 
-    it "writes the preview into the --output report instead of stdout" do
+    it "keeps the preview out of a machine-readable --output report" do
       with_ignore_file("!!foo\n", ".npmignore") do |path|
-        report = File.join(File.dirname(path), "report.txt")
-        code, out, _ = run_cli(["--dry-run", "--output", report, path] of String)
+        report = File.join(File.dirname(path), "report.json")
+        code, out, err = run_cli(["--dry-run", "--format=json", "--output", report, path] of String)
         code.should eq(1)
         out.should be_empty
-        File.read(report).should contain("would fix #{path}:")
+        err.should contain("would fix #{path}:")
+        JSON.parse(File.read(report))
         File.read(path).should eq("!!foo\n")
       end
     end
@@ -406,30 +431,31 @@ describe Ignorelint::CLI do
 
     it "prints no listing for clean files" do
       with_ignore_file("# just a comment\n") do |path|
-        code, out, _ = run_cli(["--diff", path] of String)
+        code, _, err = run_cli(["--diff", path] of String)
         code.should eq(0)
-        out.should_not contain("would fix")
+        err.should_not contain("would fix")
       end
     end
   end
 
   describe "--stdin mode" do
     it "previews fixes with --diff without writing" do
-      code, out, _ = run_cli(["--stdin", "--file=.npmignore", "--diff"] of String, "!!foo\n")
+      code, _, err = run_cli(["--stdin", "--file=.npmignore", "--diff"] of String, "!!foo\n")
       code.should eq(1)
-      out.should contain("would fix .npmignore:")
-      out.should contain("line 1: \"!!foo\" → \"foo\"")
+      err.should contain("would fix .npmignore:")
+      err.should contain("line 1: \"!!foo\" → \"foo\"")
     end
 
-    it "writes the stdin preview into --output" do
+    it "keeps the stdin preview out of --output" do
       report = File.tempfile("ignorelint-stdin-report")
       report_path = report.path
       report.close
       begin
-        code, out, _ = run_cli(["--stdin", "--file=.npmignore", "--diff", "--output", report_path] of String, "!!foo\n")
+        code, out, err = run_cli(["--stdin", "--file=.npmignore", "--diff", "--output", report_path] of String, "!!foo\n")
         code.should eq(1)
         out.should be_empty
-        File.read(report_path).should contain("would fix .npmignore:")
+        err.should contain("would fix .npmignore:")
+        File.read(report_path).should_not contain("would fix")
       ensure
         File.delete(report_path) if File.exists?(report_path)
       end
@@ -1009,6 +1035,17 @@ describe Ignorelint::CLI do
           code, _, _ = run_cli([path] of String)
           code.should eq(0)
           File.read(path).should eq("foo\n")
+        end
+      end
+    end
+
+    it "reads every falsy spelling of IGNORELINT_FIX as off" do
+      ["0", "false", "no", "n", "off", ""].each do |value|
+        with_ignore_file("foo  \n") do |path|
+          with_env("IGNORELINT_FIX", value) do
+            run_cli([path] of String)
+            File.read(path).should eq("foo  \n"), "#{value.inspect} should not fix"
+          end
         end
       end
     end

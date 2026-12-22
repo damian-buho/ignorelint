@@ -267,6 +267,24 @@ describe Ignorelint::Fixer do
       result.should eq("bar\r\nfoo\r\n")
     end
 
+    it "keeps trailing blank lines" do
+      content = "foo  \n\n\n"
+      fixes, sort = lint_and_collect(content)
+      apply(content, fixes, sort).should eq("foo\n\n\n")
+    end
+
+    it "keeps LF on a CRLF/LF tie" do
+      content = "b\r\na\n"
+      fixes, sort = lint_and_collect(content)
+      apply(content, fixes, sort).should eq("a\nb\n")
+    end
+
+    it "keeps the BOM on the first line when sorting" do
+      content = "\uFEFFzebra\nalpha\n"
+      fixes, sort = lint_and_collect(content)
+      apply(content, fixes, sort).should eq("\uFEFFalpha\nzebra\n")
+    end
+
     it "is stable when applied twice" do
       content = "  zoo//a  \nbar\n"
       fixes, sort = lint_and_collect(content)

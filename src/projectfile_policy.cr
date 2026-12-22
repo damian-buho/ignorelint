@@ -114,14 +114,26 @@ module Ignorelint
     end
 
     # Terminates a stuck pf-cli, killing it when it ignores the request.
+    #
+    # Both waits are bounded: a grandchild can hold the pipes open after the
+    # direct child dies, so the reaped status may never arrive.
     private def self.stop(process : Process, done : Channel(Process::Status)) : Nil
-      process.terminate
+      terminate(process)
       select
       when done.receive
       when timeout(KILL_GRACE)
-        process.terminate(graceful: false)
-        done.receive
+        terminate(process, graceful: false)
+        select
+        when done.receive
+        when timeout(KILL_GRACE)
+        end
       end
+    end
+
+    # Sends a terminate request, ignoring a child that was already reaped.
+    private def self.terminate(process : Process, graceful : Bool = true) : Nil
+      process.terminate(graceful: graceful)
+    rescue RuntimeError
     end
 
     # Parses the fetched JSON value into settings.

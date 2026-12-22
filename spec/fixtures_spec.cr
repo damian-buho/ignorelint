@@ -38,16 +38,22 @@ private def lint_fixture(corpus : String, name : String) : Ignorelint::LintResul
       end
       Process.run("git", ["-C", dir, "init", "--quiet"], clear_env: true, env: {"PATH" => ENV["PATH"], "HOME" => dir})
     end
-    Ignorelint::Linter.lint(File.join(dir, staged_name(name)),
-      File.read(File.join(FIXTURES_DIR, corpus, name)))
+    source = File.join(FIXTURES_DIR, corpus, name)
+    if File.directory?(source)
+      FileUtils.cp_r(File.join(source, "."), dir)
+    else
+      File.write(File.join(dir, staged_name(name)), File.read(source))
+    end
+    target = File.join(dir, staged_name(name))
+    Ignorelint::Linter.lint(target, File.read(target))
   ensure
     FileUtils.rm_rf(dir)
   end
 end
 
-# Every fixture file of one corpus, sorted, minus any REUSE sidecar.
+# Every fixture entry of one corpus, sorted, minus any REUSE sidecar.
 private def fixture_names(corpus : String) : Array(String)
-  Dir.children(File.join(FIXTURES_DIR, corpus)).sort.reject(&.ends_with?(".license")).select { |name| File.file?(File.join(FIXTURES_DIR, corpus, name)) }
+  Dir.children(File.join(FIXTURES_DIR, corpus)).sort.reject(&.ends_with?(".license"))
 end
 
 private def describe_issue(issue : Ignorelint::Issue) : String

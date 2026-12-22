@@ -221,12 +221,12 @@ module Ignorelint
         .argument("paths", :is_array, "Files to lint; none discovers them in the current directory, a lone - reads stdin")
         .option("fail-on", value_mode: :required, description: "Exit non-zero at this severity or worse (error|warn|info|none, default: error)")
         .option("no-fail", description: "Report every finding but always exit 0 (beats --fail-on)")
-        .option("plain", description: "Human output as one undecorated path:line [CODE] severity: message record per line")
+        .option("plain", description: "Human output as one undecorated path:line [CODE] severity: message record per line; a clean file prints \"<path> is valid\"")
         .option("file-path-in-report", value_mode: :required, description: "Record this path instead of the linted one in machine-readable reports")
         .option("format", value_mode: :required, description: "Output format (#{OutputFormat.valid_values}, default: human)")
         .option("recursive", "r", description: "Search subdirectories for *ignore files (skips hidden dirs, node_modules, symlinks)")
         .option("fix", description: "Auto-fix deterministically fixable issues (#{Fixer.fixable_tags})")
-        .option("diff", description: "Preview auto-fix changes without writing (cannot combine with --fix)")
+        .option("diff", description: "Preview auto-fix changes on stderr without writing (cannot combine with --fix)")
         .option("dry-run", description: "Alias of --diff")
         .option("stdin", description: "Lint piped content instead of files (requires --file; a lone - path does the same)")
         .option("file", value_mode: :required, description: "Filename for --stdin input (drives format detection)")
@@ -336,7 +336,7 @@ module Ignorelint
       formatter.start(report)
 
       paths.each do |path|
-        code, result = lint_file(path, report)
+        code, result = lint_file(path)
         exit_code |= code # Bitwise OR: any non-zero code makes the final code non-zero
         fixed = result.issues.count(&.severity.fixed?)
         fixes += fixed
@@ -402,8 +402,7 @@ module Ignorelint
     private def load_policy : PolicySettings?
       explicit = @config_path
       if explicit.nil?
-        explicit = ENV["IGNORELINT_CONFIG"]?
-        explicit = nil if explicit.try(&.empty?)
+        explicit = ENV["IGNORELINT_CONFIG"]?.presence
       end
       unless explicit.nil?
         unless File.file?(explicit)
@@ -470,7 +469,7 @@ module Ignorelint
       apply_env_switch("IGNORELINT_NOFAIL", @no_fail_set) { |v| @no_fail = v }
       apply_env_switch("IGNORELINT_DISABLE_IGNORE_PRAGMA", @no_pragmas_set) { |v| @no_pragmas = v }
 
-      if !@format_set && (env_val = ENV["IGNORELINT_FORMAT"]?)
+      if !@format_set && (env_val = ENV["IGNORELINT_FORMAT"]?.presence)
         parsed = OutputFormat.parse?(env_val)
         unless parsed
           @err << "error: invalid IGNORELINT_FORMAT value: #{env_val} (expected: #{OutputFormat.valid_values})\n"
@@ -479,11 +478,11 @@ module Ignorelint
         @format = parsed
       end
 
-      if env_val = ENV["IGNORELINT_FAIL_ON"]?
+      if env_val = ENV["IGNORELINT_FAIL_ON"]?.presence
         @fail_on = parse_severity(env_val) unless @fail_on_set
       end
 
-      if env_val = ENV["IGNORELINT_DISABLED_RULES"]?
+      if env_val = ENV["IGNORELINT_DISABLED_RULES"]?.presence
         @disabled = parse_disabled_rules(env_val) unless @disabled_set
       end
       apply_env_override("IGNORELINT_OVERRIDE_ERROR", Severity::Error)
@@ -505,7 +504,7 @@ module Ignorelint
 
     # Applies a boolean env switch unless a flag claimed the option.
     private def apply_env_switch(key : String, was_set : Bool, & : Bool -> Nil) : Nil
-      if !was_set && (raw = ENV[key]?)
+      if !was_set && (raw = ENV[key]?.presence)
         yield self.class.env_bool?(raw)
       end
     end
@@ -522,7 +521,7 @@ module Ignorelint
 
     # Records one env override bucket; unknown codes warn and match nothing.
     private def apply_env_override(key : String, severity : Severity) : Nil
-      raw = ENV[key]?
+      raw = ENV[key]?.presence
       return if raw.nil?
       split_tags(raw).each do |tag|
         unless VALID_TAGS.includes?(tag)
@@ -669,7 +668,7 @@ module Ignorelint
       result = without_disabled(result)
       result = with_overrides(result)
       output = to_file? ? report : (@fix ? @err : @io)
-      result = fix_stdin(content, name, result, output) if @fix || @diff
+      result = fix_stdin(content, name, result) if @fix || @diff
       formatter.start(output)
       formatter.format_file(for_report(FileResult.new(name, result.issues), formatter), output)
       formatter.finish(output)
@@ -677,12 +676,12 @@ module Ignorelint
       should_fail?(result) ? 1 : 0
     end
 
-    # Applies fixes to piped content, or previews them with --diff into `preview_io`; returns the relabelled result.
-    private def fix_stdin(content : String, name : String, result : LintResult, preview_io : IO) : LintResult
+    # Applies fixes to piped content, or previews them with --diff on stderr; returns the relabelled result.
+    private def fix_stdin(content : String, name : String, result : LintResult) : LintResult
       content_lines = content.lines(chomp: false)
       fixes, sort_fix = result.collect_fixes(content_lines)
       if @diff
-        print_diff_preview(name, fixes, sort_fix, preview_io) unless fixes.empty? && sort_fix.nil?
+        print_diff_preview(name, fixes, sort_fix) unless fixes.empty? && sort_fix.nil?
         return result
       end
       @io << Fixer.apply_fixes(content_lines, fixes, sort_fix)
@@ -706,32 +705,37 @@ module Ignorelint
     #   2. Collect all applicable fixes from the lint result
     #   3. Apply fixes and write the new content back to disk
     #   4. Re-label fixed issues with severity `:fixed`
-    private def lint_file(path : String, report : IO) : {Int32, FileResult}
+    private def lint_file(path : String) : {Int32, FileResult}
+      found = [] of Issue
       if Dir.exists?(path)
-        @err << "error: " << path << ": is a directory\n"
-        return {1, FileResult.new(path, [] of Issue)}
+        return {1, failed_result(path, "is a directory")}
       end
 
       unless File.file?(path)
-        @err << "error: " << path << ": file not found\n"
-        return {1, FileResult.new(path, [] of Issue)}
+        return {1, failed_result(path, "file not found")}
       end
 
       content = File.read(path)
       result = Linter.lint(path, content, honor_pragmas: !@no_pragmas)
       result = without_disabled(result)
       result = with_overrides(result)
-      result = handle_fixes(path, content, result, report) if @fix || @diff
+      found = result.issues
+      result = handle_fixes(path, content, result) if @fix || @diff
 
       {should_fail?(result) ? 1 : 0, FileResult.new(path, result.issues)}
     rescue ex : Exception
-      # Catch-all for unexpected errors (permission denied, encoding issues, etc.)
-      @err << "error: " << path << ": " << ex.message << '\n'
-      {1, FileResult.new(path, [] of Issue)}
+      # Keep what was found and never let the formatter render the file as clean.
+      {1, failed_result(path, ex.message || ex.class.name, found || [] of Issue)}
     end
 
-    # Collects fixes once; writes them with --fix, previews them with --diff into the report sink.
-    private def handle_fixes(path : String, content : String, result : LintResult, report : IO) : LintResult
+    # Records a file that could not be checked, with any issues found before the failure.
+    private def failed_result(path : String, error : String, issues : Array(Issue) = [] of Issue) : FileResult
+      @err << "error: " << path << ": " << error << '\n'
+      FileResult.new(path, issues, error)
+    end
+
+    # Collects fixes once; writes them with --fix, previews them with --diff on stderr.
+    private def handle_fixes(path : String, content : String, result : LintResult) : LintResult
       # Never rewrite through a symlink (target may live outside the repo).
       if @fix && File.symlink?(path)
         @err << "error: " << path << ": refusing --fix on symlink\n"
@@ -741,7 +745,7 @@ module Ignorelint
       fixes, sort_fix = result.collect_fixes(content_lines)
       return result if fixes.empty? && sort_fix.nil?
       if @diff
-        print_diff_preview(path, fixes, sort_fix, report)
+        print_diff_preview(path, fixes, sort_fix)
         result
       else
         new_content = Fixer.apply_fixes(content_lines, fixes, sort_fix)
@@ -750,13 +754,13 @@ module Ignorelint
       end
     end
 
-    # Prints collected fixes as a reviewable listing to `io`; writes nothing.
-    private def print_diff_preview(path : String, fixes : Array(Fix), sort_fix : Fixer::SortFix?, io : IO) : Nil
-      io << "would fix " << path << ":\n"
+    # Prints collected fixes to stderr as a reviewable listing; writes nothing, keeps reports parseable.
+    private def print_diff_preview(path : String, fixes : Array(Fix), sort_fix : Fixer::SortFix?) : Nil
+      @err << "would fix " << path << ":\n"
       fixes.each do |fix|
-        io << "line " << fix.line_number << ": " << preview_fix(fix) << '\n'
+        @err << "line " << fix.line_number << ": " << preview_fix(fix) << '\n'
       end
-      io << "would reorder " << plural(sort_fix.sorted_values.size, "line") << '\n' if sort_fix
+      @err << "would reorder " << plural(sort_fix.sorted_values.size, "line") << '\n' if sort_fix
     end
 
     # Renders one fix as `"old" → "new"`, or `delete "old"` for deletions.
@@ -795,7 +799,7 @@ module Ignorelint
     # are marked as fixed (the SortFix reorders all active lines at once).
     private def mark_fixed(result : LintResult, fixes : Array(Fix),
                            sort_fix : Fixer::SortFix?) : LintResult
-      fixed = fixes.map { |fix| {fix.line_number, fix.code} }.to_set
+      fixed = fixes.reject { |fix| fix.replacement == fix.original }.map { |fix| {fix.line_number, fix.code} }.to_set
       has_sort_fix = !sort_fix.nil?
 
       issues = result.issues.map do |issue|

@@ -49,6 +49,21 @@ private def with_fake_path(body : String, & : -> T) : T forall T
   end
 end
 
+# Sets the pf-cli deadline for the block and restores any inherited value.
+private def with_timeout(value : String, & : -> T) : T forall T
+  old = ENV["IGNORELINT_PF_CLI_TIMEOUT"]?
+  ENV["IGNORELINT_PF_CLI_TIMEOUT"] = value
+  begin
+    yield
+  ensure
+    if old.nil?
+      ENV.delete("IGNORELINT_PF_CLI_TIMEOUT")
+    else
+      ENV["IGNORELINT_PF_CLI_TIMEOUT"] = old
+    end
+  end
+end
+
 describe Ignorelint::ProjectfilePolicy do
   describe ".discover" do
     it "finds nothing in an empty directory" do
@@ -247,16 +262,13 @@ describe Ignorelint::ProjectfilePolicy do
     it "stops a hanging pf-cli at the deadline and falls back to empty settings" do
       with_pf_doc("projectfile.yaml", "x: 1\n") do |doc|
         with_fake_path(%q(exec sleep 30)) do
-          ENV["IGNORELINT_PF_CLI_TIMEOUT"] = "1"
-          begin
+          with_timeout("1") do
             err = IO::Memory.new
             started = Time.instant
             settings = Ignorelint::ProjectfilePolicy.fetch(doc, err, explicit: true).as(Ignorelint::PolicySettings)
             (Time.instant - started).should be < 10.seconds
             err.to_s.should contain("pf-cli timed out after 1s")
             settings.empty?.should be_true
-          ensure
-            ENV.delete("IGNORELINT_PF_CLI_TIMEOUT")
           end
         end
       end
@@ -265,13 +277,10 @@ describe Ignorelint::ProjectfilePolicy do
     it "kills a pf-cli that ignores the termination request" do
       with_pf_doc("projectfile.yaml", "x: 1\n") do |doc|
         with_fake_path(%q(trap '' TERM; while :; do :; done)) do
-          ENV["IGNORELINT_PF_CLI_TIMEOUT"] = "1"
-          begin
+          with_timeout("1") do
             err = IO::Memory.new
             Ignorelint::ProjectfilePolicy.fetch(doc, err, explicit: true)
             err.to_s.should contain("timed out after 1s")
-          ensure
-            ENV.delete("IGNORELINT_PF_CLI_TIMEOUT")
           end
         end
       end
@@ -279,13 +288,12 @@ describe Ignorelint::ProjectfilePolicy do
 
     it "accepts the smallest and rejects non-positive or non-integer deadlines" do
       {"1" => 1, "30" => 30, "0" => 30, "-1" => 30, "abc" => 30, "" => 30}.each do |raw, expected|
-        ENV["IGNORELINT_PF_CLI_TIMEOUT"] = raw
-        err = IO::Memory.new
-        Ignorelint::ProjectfilePolicy.timeout_seconds(err).should eq(expected)
-        err.to_s.empty?.should eq(raw.empty? || raw == "1" || raw == "30")
+        with_timeout(raw) do
+          err = IO::Memory.new
+          Ignorelint::ProjectfilePolicy.timeout_seconds(err).should eq(expected)
+          err.to_s.empty?.should eq(raw.empty? || raw == "1" || raw == "30")
+        end
       end
-    ensure
-      ENV.delete("IGNORELINT_PF_CLI_TIMEOUT")
     end
 
     it "informs and continues when pf-cli is not on PATH" do
