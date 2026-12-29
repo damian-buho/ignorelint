@@ -374,7 +374,8 @@ describe Ignorelint::CLI do
       with_ignore_file("!!foo\n", ".npmignore") do |path|
         diff_code, diff_out, diff_err = run_cli(["--diff", path] of String)
         dry_code, dry_out, dry_err = run_cli(["--dry-run", path] of String)
-        {dry_code, dry_out, dry_err}.should eq({diff_code, diff_out, diff_err})
+        mask = ->(text : String) { text.gsub(/\d+ms/, "Xms") } # Per-run elapsed time in the summary line.
+        {dry_code, mask.call(dry_out), mask.call(dry_err)}.should eq({diff_code, mask.call(diff_out), mask.call(diff_err)})
         File.read(path).should eq("!!foo\n")
       end
     end
